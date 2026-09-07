@@ -16,6 +16,24 @@ const emit = defineEmits<{
 }>();
 const app = useAppStore();
 const params = computed(() => node.value.params);
+const timeoutMin = computed({
+  get: () => params.value.timeoutMinMs ?? params.value.timeoutMs ?? 10000,
+  set: (value: number) => {
+    const maximum = timeoutMax.value;
+    params.value.timeoutMinMs = value;
+    params.value.timeoutMaxMs = Math.max(value, maximum);
+    delete params.value.timeoutMs;
+  },
+});
+const timeoutMax = computed({
+  get: () => params.value.timeoutMaxMs ?? params.value.timeoutMs ?? 10000,
+  set: (value: number) => {
+    const minimum = timeoutMin.value;
+    params.value.timeoutMaxMs = value;
+    params.value.timeoutMinMs = Math.min(value, minimum);
+    delete params.value.timeoutMs;
+  },
+});
 const variables = computed(() => [
   ...Object.keys(props.task.variables),
   ...props.task.nodes.flatMap((n) =>
@@ -100,16 +118,36 @@ const scales = computed({
           ><el-input v-model="scales" placeholder="0.9, 1, 1.1"
         /></el-form-item>
         <div class="form-two">
-          <el-form-item label="超时 / ms"
+          <el-form-item label="最小超时 / ms"
             ><el-input-number
-              v-model="params.timeoutMs"
+              v-model="timeoutMin"
               :min="0"
-              :max="3600000"
+              :max="300000"
+              :precision="0"
               controls-position="right" /></el-form-item
-          ><el-form-item label="轮询 / ms"
+          ><el-form-item label="最大超时 / ms"
+            ><el-input-number
+              v-model="timeoutMax"
+              :min="0"
+              :max="300000"
+              :precision="0"
+              controls-position="right"
+          /></el-form-item>
+        </div>
+        <p class="helper">
+          每次匹配在首次截图识别前，从范围内随机取一次超时值并开始计时（单位：毫秒，1000 毫秒 = 1
+          秒）。上下限相同则为固定超时；本轮重试不会重新抽取。
+        </p>
+        <p class="helper">
+          找到图片立即继续，不必等满超时时间；未找到时，在每次识别完成后检查是否超时。截图、识别和轮询等待均计入耗时，实际结束时间可能超过设定值。
+        </p>
+        <div class="form-two">
+          <el-form-item label="轮询 / ms"
             ><el-input-number v-model="params.pollIntervalMs" :min="100" controls-position="right"
-          /></el-form-item></div
-      ></template>
+          /></el-form-item>
+        </div>
+        <p class="helper">未找到图片且尚未超时时，等待此间隔后再次截图识别。</p></template
+      >
       <template v-if="node.type === 'ocr'"
         ><el-form-item
           ><el-switch v-model="params.numeric" active-text="同时解析数字" /></el-form-item

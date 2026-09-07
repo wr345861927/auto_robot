@@ -16,3 +16,4 @@ resources/prerequisites/*.exe
 src-tauri/binaries/
 *.log
 .idea
+resources/adb

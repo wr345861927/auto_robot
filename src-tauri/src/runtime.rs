@@ -430,7 +430,29 @@ impl Context<'_> {
                 }
             });
         }
-        let timeout = n(p, "timeoutMs", 10000.0).clamp(0.0, 300000.0) as u64;
+        let legacy_timeout = n(p, "timeoutMs", 10000.0).clamp(0.0, 300000.0);
+        let minimum = n(p, "timeoutMinMs", legacy_timeout);
+        let maximum = n(p, "timeoutMaxMs", legacy_timeout);
+        if !minimum.is_finite()
+            || !maximum.is_finite()
+            || minimum < 0.0
+            || maximum > 300000.0
+            || minimum > maximum
+        {
+            return Err("超时范围必须满足 0 ≤ 最小值 ≤ 最大值 ≤ 300000 毫秒".into());
+        }
+        let minimum = minimum as u64;
+        let maximum = maximum as u64;
+        // UUID v4 的前四个字节是随机位；拒绝尾部余数以均匀抽取整数毫秒。
+        let span = maximum - minimum + 1;
+        let limit = (u32::MAX as u64 + 1) / span * span;
+        let timeout = loop {
+            let id = uuid::Uuid::new_v4();
+            let random = u32::from_le_bytes(id.as_bytes()[..4].try_into().unwrap()) as u64;
+            if random < limit {
+                break minimum + random % span;
+            }
+        };
         let start = Instant::now();
         loop {
             let frame = self.capture()?;
@@ -659,8 +681,34 @@ impl Context<'_> {
                     {
                         return Err("识别结果没有可点击区域，请使用图片/控件定位或校准后的固定坐标；没有发送点击".into());
                     }
-                    action["x"] = json!(n(bounds, "x", 0.0) + n(bounds, "width", 0.0) / 2.0);
-                    action["y"] = json!(n(bounds, "y", 0.0) + n(bounds, "height", 0.0) / 2.0);
+                    if kind == "click" && ["match", "locate"].contains(&locator_kind.as_str()) {
+                        let frame = self.frame.as_ref().ok_or("缺少当前设备截图，没有发送操作")?;
+                        // 在目标与屏幕相交区域内均匀抽取整数像素，不包含右侧和底部边界。
+                        for (axis, size) in [("x", "width"), ("y", "height")] {
+                            let origin = n(bounds, axis, f64::NAN);
+                            let extent = n(bounds, size, f64::NAN);
+                            let screen = n(frame, size, 0.0);
+                            let lower = origin.ceil().max(0.0);
+                            let upper = (origin + extent).ceil().min(screen).min(32768.0) - 1.0;
+                            if !origin.is_finite() || !extent.is_finite() || lower > upper {
+                                return Err("目标区域没有有效的屏幕像素，没有发送点击".into());
+                            }
+                            let lower = lower as u64;
+                            let span = upper as u64 - lower + 1;
+                            let limit = (u32::MAX as u64 + 1) / span * span;
+                            let coordinate = loop {
+                                let id = uuid::Uuid::new_v4();
+                                let random = u32::from_le_bytes(id.as_bytes()[..4].try_into().unwrap()) as u64;
+                                if random < limit {
+                                    break lower + random % span;
+                                }
+                            };
+                            action[axis] = json!(coordinate);
+                        }
+                    } else {
+                        action["x"] = json!(n(bounds, "x", 0.0) + n(bounds, "width", 0.0) / 2.0);
+                        action["y"] = json!(n(bounds, "y", 0.0) + n(bounds, "height", 0.0) / 2.0);
+                    }
                     self.variables[target] = located;
                 } else {
                     // Fixed coordinates must be checked before the first input,

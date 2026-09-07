@@ -39,6 +39,93 @@
 
 需要 Node.js 22.12+、npm、Rust MSVC 稳定工具链、Visual Studio C++ Build Tools 和 Windows SDK。首次构建视觉进程需要 Python 3.11。安装后的最终用户不需要这些开发工具。
 
+### 安装 Windows 原生构建环境
+
+以下记录 2026-09-07 本机安装时使用的命令，在**管理员 PowerShell** 中按顺序执行，等待每个安装器完成。已安装完成的机器无需重复执行。Node.js、npm 和 Python 不属于本次安装范围。
+
+| 工具 | 本次安装版本 | 目录 |
+| --- | --- | --- |
+| Rust MSVC stable | 1.98.1 | `D:\dev\rustup` |
+| Cargo / rustup 命令目录 | Cargo 1.98.1 | `D:\dev\cargo\bin` |
+| Visual Studio Build Tools 2022 | 17.14.39 | `D:\dev\VSBuildTools2022` |
+| Windows SDK | 10.0.26100.9169 | `C:\Program Files (x86)\Windows Kits\10` |
+
+Rust 的 `stable` 和 Build Tools 下载地址会随官方发布更新，上表是本次安装结果，不代表后续安装锁定这些版本。SDK 使用 [微软官方 SDK 下载页](https://learn.microsoft.com/en-us/windows/apps/windows-sdk/downloads)提供的 10.0.26100.9169 安装器。
+
+**1. 下载官方安装器**
+
+```powershell
+$ErrorActionPreference = 'Stop'
+New-Item -ItemType Directory -Force D:\dev\toolchain-installers | Out-Null
+Invoke-WebRequest 'https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe' -OutFile D:\dev\toolchain-installers\rustup-init.exe
+Invoke-WebRequest 'https://aka.ms/vs/17/release/vs_BuildTools.exe' -OutFile D:\dev\toolchain-installers\vs_BuildTools.exe
+Invoke-WebRequest 'https://go.microsoft.com/fwlink/?linkid=2376216' -OutFile D:\dev\toolchain-installers\winsdksetup.exe
+```
+
+**2. 安装 Rust MSVC 稳定工具链到 D 盘**
+
+此处跳过 rustup 的 MSVC 前置检查，因为下一步会单独安装 Build Tools 和 SDK。
+
+```powershell
+$env:CARGO_HOME = 'D:\dev\cargo'
+$env:RUSTUP_HOME = 'D:\dev\rustup'
+$env:RUSTUP_INIT_SKIP_MSVC_CHECK = '1'
+& D:\dev\toolchain-installers\rustup-init.exe -y --default-host x86_64-pc-windows-msvc --default-toolchain stable --profile default --no-modify-path
+if ($LASTEXITCODE -ne 0) { throw "Rust installer failed: $LASTEXITCODE" }
+Remove-Item Env:RUSTUP_INIT_SKIP_MSVC_CHECK
+
+# 保存到当前用户的环境变量，同时更新本次 PowerShell 会话。
+[Environment]::SetEnvironmentVariable('CARGO_HOME', $env:CARGO_HOME, 'User')
+[Environment]::SetEnvironmentVariable('RUSTUP_HOME', $env:RUSTUP_HOME, 'User')
+$taskUserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+if (($taskUserPath -split ';') -notcontains 'D:\dev\cargo\bin') {
+    [Environment]::SetEnvironmentVariable('Path', ('D:\dev\cargo\bin;' + $taskUserPath), 'User')
+}
+$env:PATH = 'D:\dev\cargo\bin;' + $env:PATH
+```
+
+**3. 安装 Visual Studio C++ Build Tools**
+
+独立安装到 `D:\dev\VSBuildTools2022`，保留已有 Visual Studio Community。Visual Studio 安装器、缓存及部分共享组件仍使用系统或既有共享目录。
+
+```powershell
+$taskVsProcess = Start-Process -FilePath D:\dev\toolchain-installers\vs_BuildTools.exe -ArgumentList '--quiet --wait --norestart --installPath D:\dev\VSBuildTools2022 --add Microsoft.VisualStudio.Workload.VCTools --add Microsoft.VisualStudio.Component.VC.Tools.x86.x64' -WindowStyle Hidden -Wait -PassThru
+if ($taskVsProcess.ExitCode -notin @(0, 3010)) { throw "Build Tools installer failed: $($taskVsProcess.ExitCode)" }
+Write-Output "Build Tools installer exit code: $($taskVsProcess.ExitCode)"
+```
+
+**4. 安装 Windows SDK**
+
+本机已有 `C:\Program Files (x86)\Windows Kits\10` 共享目录。安装器拒绝通过 `/installpath D:\dev\WindowsKits\10` 改变目录，返回错误码 `1001`，因此本次经确认沿用现有 C 盘目录。以下命令省略 `/installpath`，安装 x64/x86 C++ 开发组件与签名工具。
+
+```powershell
+$taskSdkProcess = Start-Process -FilePath D:\dev\toolchain-installers\winsdksetup.exe -ArgumentList '/quiet /norestart /ceip off /features OptionId.DesktopCPPx64 OptionId.DesktopCPPx86 OptionId.SigningTools /log D:\dev\toolchain-installers\windows-sdk-install.log' -WindowStyle Hidden -Wait -PassThru
+if ($taskSdkProcess.ExitCode -notin @(0, 3010)) { throw "Windows SDK installer failed: $($taskSdkProcess.ExitCode)" }
+Write-Output "Windows SDK installer exit code: $($taskSdkProcess.ExitCode)"
+```
+
+两个安装器本次均返回 `0`；如果返回 `3010`，按提示重启 Windows 后再验证。安装完成后重新打开 PowerShell；使用 IDE 内置终端时先重启 IDE，以加载新环境变量。
+
+**5. 验证环境**
+
+```powershell
+cargo --version
+rustc --version
+rustup show active-toolchain
+cargo metadata --no-deps --format-version 1 --manifest-path .\src-tauri\Cargo.toml
+if ($LASTEXITCODE -ne 0) { throw 'cargo metadata failed' }
+
+# 最小编译和链接验证，只生成可执行文件，不运行。
+New-Item -ItemType Directory -Force D:\dev\toolchain-installers\verification | Out-Null
+Set-Content -LiteralPath D:\dev\toolchain-installers\verification\rust-msvc-check.rs -Value 'fn main() { println!("Rust MSVC toolchain ready"); }' -Encoding utf8
+rustc D:\dev\toolchain-installers\verification\rust-msvc-check.rs --crate-name rust_msvc_check -o D:\dev\toolchain-installers\verification\rust-msvc-check.exe
+if ($LASTEXITCODE -ne 0) { throw 'Rust MSVC compile/link verification failed' }
+```
+
+本次已通过项目 `cargo metadata` 和最小 Rust MSVC 编译、链接验证；这些检查不代表完整应用构建或运行验收。
+
+### 启动与打包
+
 ```powershell
 # 指向现代 Node；PATH 中的版本足够新时可省略
 $env:AUTO_ROBOT_NODE = 'C:\path\to\node.exe'
@@ -46,6 +133,9 @@ $env:AUTO_ROBOT_NODE = 'C:\path\to\node.exe'
 # 首次准备视觉依赖和模型，然后启动完整桌面应用
 .\scripts\prepare-vision.ps1
 .\scripts\dev.ps1
+
+# npm 依赖已安装时，可跳过重复安装
+.\scripts\dev.ps1 -SkipInstall
 
 # 构建离线 Windows 安装包；产物复制到 artifacts
 .\scripts\build-windows.ps1
