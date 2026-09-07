@@ -1,0 +1,1 @@
+{"main":{"identifier":"main","description":"Local desktop UI permissions","local":true,"windows":["main"],"permissions":["core:default","dialog:default"]}}

@@ -1,0 +1,64 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Auto Robot",
+  "version": "0.1.0",
+  "identifier": "cn.river.auto-robot",
+  "build": {
+    "beforeDevCommand": "node node_modules/vite/bin/vite.js --host 127.0.0.1",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "node scripts/frontend-build.mjs",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Auto Robot",
+        "width": 1440,
+        "height": 960,
+        "minWidth": 1100,
+        "minHeight": 700
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost; font-src 'self' data:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/icon.png",
+      "icons/icon.ico"
+    ],
+    "externalBin": [
+      "binaries/vision-worker"
+    ],
+    "resources": {
+      "../resources/presets/": "presets/",
+      "../resources/adb/": "adb/",
+      "../resources/vision/": "vision/",
+      "../resources/prerequisites/": "prerequisites/",
+      "../resources/licenses/": "licenses/",
+      "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
+      "../README.md": "README.md"
+    },
+    "windows": {
+      "nsis": {
+        "compression": "zlib",
+        "displayLanguageSelector": false,
+        "installMode": "perMachine",
+        "languages": [
+          "SimpChinese",
+          "English"
+        ],
+        "installerHooks": "installer-hooks.nsh"
+      },
+      "webviewInstallMode": {
+        "type": "offlineInstaller"
+      }
+    }
+  }
+}

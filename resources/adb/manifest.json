@@ -1,0 +1,26 @@
+{
+  "files": [
+    {
+      "name": "adb.exe",
+      "sha256": "e1657ca239bcf53f60dd622a8476d51b8df3c2a3169f7b6082142942560627ed"
+    },
+    {
+      "name": "AdbWinApi.dll",
+      "sha256": "fd96c88a315ba271018c0b54e7d696aba16d6bac132d9afc49b60cb14e4a822c"
+    },
+    {
+      "name": "AdbWinUsbApi.dll",
+      "sha256": "25bb8b33eeb702b340defcf078eb249420c885b8f4fedfc3fc56ada66bcdbc14"
+    },
+    {
+      "name": "NOTICE.txt",
+      "sha256": "e7f3ebc2afb76702ef6064db88addbc30047c5961842faa7d1199462934de88c"
+    },
+    {
+      "name": "source.properties",
+      "sha256": "1bba52523d636d294c6a013411f9fcd22cfdee54f8ed1ca684fa5e820f040eee"
+    }
+  ],
+  "version": "35.0.1",
+  "source": "https://dl.google.com/android/repository/platform-tools_r35.0.1-windows.zip"
+}

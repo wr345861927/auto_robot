@@ -1,0 +1,207 @@
+use crate::{
+    core::Core,
+    util::{self, arr, s, Result},
+    validation,
+};
+use serde_json::{json, Value};
+use std::{
+    collections::{HashMap, HashSet},
+    fs::{self, File},
+    io::{Read, Write},
+    path::Path,
+};
+use zip::{write::SimpleFileOptions, ZipArchive, ZipWriter};
+pub fn export(core: &Core, task_id: &str, path: &Path) -> Result<()> {
+    let (tasks, assets) = validation::maps(core)?;
+    let closure = validation::closure(task_id, &tasks)?;
+    let mut exported = Vec::new();
+    let mut ids = HashSet::new();
+    for id in closure {
+        let task = tasks.get(&id).unwrap();
+        for node in arr(task, "nodes") {
+            for asset in arr(&node["params"], "assetIds") {
+                ids.insert(asset.as_str().unwrap_or("").to_string());
+            }
+        }
+        exported.push(task.clone());
+    }
+    let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let mut zip = ZipWriter::new(File::create(path).map_err(|e| e.to_string())?);
+    let mut asset_values = Vec::new();
+    for id in ids {
+        let mut asset = assets.get(&id).cloned().ok_or("导出素材不存在")?;
+        let bytes = fs::read(s(&asset, "path")).map_err(|e| e.to_string())?;
+        let relative = format!("assets/{}.png", util::id());
+        zip.start_file(&relative, options)
+            .map_err(|e| e.to_string())?;
+        zip.write_all(&bytes).map_err(|e| e.to_string())?;
+        asset["path"] = json!(relative);
+        asset_values.push(asset);
+    }
+    zip.start_file("manifest.json", options)
+        .map_err(|e| e.to_string())?;
+    zip.write_all(
+        &serde_json::to_vec_pretty(
+            &json!({"schemaVersion":1,"rootTaskId":task_id,"tasks":exported,"assets":asset_values}),
+        )
+        .map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    zip.finish().map_err(|e| e.to_string())?;
+    Ok(())
+}
+pub fn import(core: &Core, path: &Path) -> Result<Vec<Value>> {
+    if fs::metadata(path).map_err(|e| e.to_string())?.len() > 300 * 1024 * 1024 {
+        return Err("导入包不能超过 300MB".into());
+    }
+    let mut zip =
+        ZipArchive::new(File::open(path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    if zip.len() > 2000 {
+        return Err("导入包文件数过多".into());
+    }
+    let mut entries = HashMap::new();
+    let mut total = 0u64;
+    for index in 0..zip.len() {
+        let mut item = zip.by_index(index).map_err(|e| e.to_string())?;
+        let name = item.name().to_string();
+        if item.is_dir() {
+            continue;
+        }
+        if item.enclosed_name().is_none()
+            || name.contains('\\')
+            || name.starts_with('/')
+            || name.contains(':')
+        {
+            return Err("导入包含不安全路径".into());
+        }
+        if item.size() > 30 * 1024 * 1024 {
+            return Err("导入包单个文件过大".into());
+        }
+        total += item.size();
+        if total > 300 * 1024 * 1024 {
+            return Err("导入包解压尺寸过大".into());
+        }
+        let mut bytes = Vec::new();
+        item.by_ref()
+            .take(30 * 1024 * 1024 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|e| e.to_string())?;
+        if bytes.len() > 30 * 1024 * 1024 {
+            return Err("导入包文件超过限制".into());
+        }
+        if entries.insert(name, bytes).is_some() {
+            return Err("导入包包含重复路径".into());
+        }
+    }
+    let manifest: Value = serde_json::from_slice(
+        entries
+            .get("manifest.json")
+            .ok_or("导入包缺少 manifest.json")?,
+    )
+    .map_err(|e| e.to_string())?;
+    if manifest["schemaVersion"].as_u64() != Some(1) {
+        return Err("不支持的导入包版本".into());
+    }
+    let original_tasks = arr(&manifest, "tasks");
+    let original_assets = arr(&manifest, "assets");
+    if !manifest["tasks"].is_array()
+        || !manifest["assets"].is_array()
+        || original_tasks.iter().any(|v| {
+            !v.is_object()
+                || s(v, "id").is_empty()
+                || !v["nodes"].is_array()
+                || arr(v, "nodes")
+                    .iter()
+                    .any(|node| !node.is_object() || !node["params"].is_object())
+        })
+        || original_assets
+            .iter()
+            .any(|v| !v.is_object() || s(v, "id").is_empty())
+    {
+        return Err("导入任务或素材结构无效".into());
+    }
+    if original_tasks.is_empty() || original_tasks.len() > 100 {
+        return Err("导入任务数量应为 1–100".into());
+    }
+    let task_ids: HashMap<String, String> = original_tasks
+        .iter()
+        .map(|v| (s(v, "id").to_string(), util::id()))
+        .collect();
+    let asset_ids: HashMap<String, String> = original_assets
+        .iter()
+        .map(|v| (s(v, "id").to_string(), util::id()))
+        .collect();
+    if task_ids.len() != original_tasks.len() || asset_ids.len() != original_assets.len() {
+        return Err("导入 ID 重复".into());
+    }
+    let stage = core.data.join(format!("import-{}", util::id()));
+    util::mkdir(&stage)?;
+    let result = (|| {
+        let mut assets = HashMap::new();
+        for mut asset in original_assets {
+            let bytes = entries.get(s(&asset, "path")).ok_or("导入包缺少引用图片")?;
+            let img = image::load_from_memory(bytes).map_err(|e| format!("导入图片无效: {e}"))?;
+            let id = asset_ids.get(s(&asset, "id")).unwrap().clone();
+            let file = stage.join(format!("{id}.png"));
+            img.save(&file).map_err(|e| e.to_string())?;
+            asset["id"] = json!(id);
+            asset["path"] = json!(core.data.join("assets").join(format!("{id}.png")));
+            asset["width"] = json!(img.width());
+            asset["height"] = json!(img.height());
+            asset["calibrated"] = json!(false);
+            asset.as_object_mut().unwrap().remove("verifiedAt");
+            assets.insert(id, asset);
+        }
+        let mut tasks = HashMap::new();
+        let mut imported = Vec::new();
+        for mut task in original_tasks {
+            let id = task_ids.get(s(&task, "id")).unwrap().clone();
+            task["id"] = json!(id);
+            task["updatedAt"] = json!(util::now());
+            let nodes = task["nodes"]
+                .as_array_mut()
+                .ok_or("任务 nodes 必须是数组")?;
+            for node in nodes {
+                let p = &mut node["params"];
+                if let Some(task_id) = p.get("taskId").and_then(Value::as_str) {
+                    let remapped = task_ids
+                        .get(task_id)
+                        .ok_or("导入包未包含完整子流程")?
+                        .clone();
+                    p["taskId"] = json!(remapped);
+                }
+                if let Some(ids) = p.get_mut("assetIds").and_then(Value::as_array_mut) {
+                    for asset in ids {
+                        let remapped = asset_ids
+                            .get(asset.as_str().ok_or("素材 ID 格式无效")?)
+                            .ok_or("导入包缺少素材定义")?
+                            .clone();
+                        *asset = json!(remapped);
+                    }
+                }
+            }
+            tasks.insert(id, task.clone());
+            imported.push(task);
+        }
+        for task in tasks.values() {
+            let errors = validation::task_errors(task, &tasks, &assets);
+            if !errors.is_empty() {
+                return Err(errors.join("；"));
+            }
+            validation::closure(s(task, "id"), &tasks)?;
+        }
+        let mut batch = Vec::new();
+        for (id, asset) in &assets {
+            fs::rename(stage.join(format!("{id}.png")), s(asset, "path"))
+                .map_err(|e| e.to_string())?;
+            batch.push(("asset", id.clone(), asset.clone()));
+        }
+        for (id, task) in tasks {
+            batch.push(("task", id, task));
+        }
+        core.store.put_batch(&batch)?;
+        Ok(imported)
+    })();
+    let _ = fs::remove_dir_all(stage);
+    result
+}

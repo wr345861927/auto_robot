@@ -1,0 +1,425 @@
+use crate::{
+    adb::Adb,
+    storage::Store,
+    util::{self, arr, b, n, s, Result},
+    vision::Vision,
+};
+use base64::Engine;
+use serde_json::{json, Value};
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    fs,
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+    time::Duration,
+};
+use tauri::Emitter;
+pub struct Core {
+    pub store: Store,
+    pub data: PathBuf,
+    pub resource: PathBuf,
+    pub source: PathBuf,
+    pub vision: Vision,
+    pub frames: Mutex<HashMap<String, Value>>,
+    pub controls: Mutex<HashMap<String, Arc<crate::runtime::Control>>>,
+    pub queues: Mutex<HashMap<String, VecDeque<crate::runtime::Job>>>,
+    pub active: Mutex<HashSet<String>>,
+    pub io_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    pub schedule_lock: Mutex<()>,
+    pub app: Mutex<Option<tauri::AppHandle>>,
+    pub exiting: AtomicBool,
+}
+impl Core {
+    pub fn open(data: PathBuf, resource: PathBuf) -> Result<Arc<Self>> {
+        for folder in ["assets", "frames", "runs"] {
+            util::mkdir(&data.join(folder))?;
+        }
+        let source = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        let core = Arc::new(Self {
+            store: Store::open(&data.join("auto-robot.sqlite3"))?,
+            vision: Vision::new(resource.clone(), source.clone()),
+            data,
+            resource,
+            source,
+            frames: Mutex::new(HashMap::new()),
+            controls: Mutex::new(HashMap::new()),
+            queues: Mutex::new(HashMap::new()),
+            active: Mutex::new(HashSet::new()),
+            io_locks: Mutex::new(HashMap::new()),
+            schedule_lock: Mutex::new(()),
+            app: Mutex::new(None),
+            exiting: AtomicBool::new(false),
+        });
+        if core.store.get("meta", "seeded").is_err() {
+            core.seed()?;
+        }
+        for mut run in core.store.list("run")? {
+            if ["queued", "running", "paused"].contains(&s(&run, "status")) {
+                run["status"] = json!("interrupted");
+                run["finishedAt"] = json!(util::now());
+                run["error"] = json!("应用退出或中断，需手动重新启动");
+                core.store.put("run", s(&run, "id"), &run)?;
+            }
+        }
+        // Recompute schedule deadlines at startup: missed events are never replayed.
+        for mut schedule in core.store.list("schedule")? {
+            schedule["nextRunAt"] = crate::schedule::next(&schedule, chrono::Local::now())
+                .map(|d| json!(d.to_rfc3339()))
+                .unwrap_or(Value::Null);
+            core.store.put("schedule", s(&schedule, "id"), &schedule)?;
+        }
+        core.cleanup()?;
+        Ok(core)
+    }
+    fn seed(&self) -> Result<()> {
+        let bundled = self.resource.join("presets");
+        let presets = if bundled.is_dir() {
+            bundled
+        } else if cfg!(debug_assertions) {
+            self.source.join("resources/presets")
+        } else {
+            return Err("安装包内置任务资源缺失，请重新安装应用".into());
+        };
+        if !presets.join("tasks.json").is_file() {
+            return Err("内置任务资源缺失：请执行资源准备脚本".into());
+        }
+        let assets = util::read_json(&presets.join("assets.json"))?;
+        let mut batch = Vec::new();
+        for mut asset in assets.as_array().cloned().unwrap_or_default() {
+            let relative = Path::new(s(&asset, "path"));
+            if relative.is_absolute()
+                || relative
+                    .components()
+                    .any(|c| matches!(c, std::path::Component::ParentDir))
+            {
+                return Err("内置素材路径无效".into());
+            }
+            let original = presets.join(relative);
+            let path = self.data.join("assets").join(format!(
+                "{}.{}",
+                s(&asset, "id"),
+                original.extension().unwrap_or_default().to_string_lossy()
+            ));
+            fs::copy(original, &path).map_err(|e| e.to_string())?;
+            asset["path"] = json!(path);
+            asset["calibrated"] = json!(false);
+            batch.push(("asset", s(&asset, "id").into(), asset));
+        }
+        let tasks = util::read_json(&presets.join("tasks.json"))?;
+        for task in tasks.as_array().cloned().unwrap_or_default() {
+            batch.push(("task", s(&task, "id").into(), task));
+        }
+        batch.push(("meta", "seeded".into(), json!({"version":1})));
+        self.store.put_batch(&batch)
+    }
+    pub fn settings(&self) -> Value {
+        self.store.get("settings", "app").unwrap_or_else(
+            |_| json!({"adbPath":"","previewIntervalMs":1000,"retentionDays":7,"visionWorkers":2}),
+        )
+    }
+    pub fn adb(&self) -> Adb {
+        let settings = self.settings();
+        let configured = s(&settings, "adbPath");
+        let bundled = self.resource.join("adb/adb.exe");
+        Adb {
+            path: if !configured.is_empty() {
+                PathBuf::from(configured)
+            } else if bundled.is_file() || !cfg!(debug_assertions) {
+                bundled
+            } else {
+                self.source.join("resources/adb/adb.exe")
+            },
+        }
+    }
+    pub fn io_lock(&self, serial: &str) -> Result<Arc<Mutex<()>>> {
+        let mut locks = self.io_locks.lock().map_err(|e| e.to_string())?;
+        Ok(locks
+            .entry(serial.to_string())
+            .or_insert_with(|| Arc::new(Mutex::new(())))
+            .clone())
+    }
+    pub fn emit(&self, event: &str, value: Value) {
+        if let Ok(app) = self.app.lock() {
+            if let Some(app) = app.as_ref() {
+                let _ = app.emit(event, value);
+            }
+        }
+    }
+    pub fn log(&self, run: &str, level: &str, node: Option<&str>, message: &str, data: Value) {
+        if let Ok(entry) = self.store.log(run, level, node, message, data) {
+            self.emit("run-log", entry);
+        }
+    }
+    pub fn update_run(&self, id: &str, updates: Value) -> Result<Value> {
+        let run = self.store.patch("run", id, &updates)?;
+        self.emit("run-updated", run.clone());
+        Ok(run)
+    }
+    pub fn capture(&self, serial: &str, cancelled: impl Fn() -> bool) -> Result<Value> {
+        if cancelled() {
+            return Err("运行已停止".into());
+        }
+        let io = self.io_lock(serial)?;
+        let guard = io.lock().map_err(|e| e.to_string())?;
+        let bytes = self.adb().screen(serial, &cancelled)?;
+        drop(guard);
+        if cancelled() {
+            return Err("运行已停止".into());
+        }
+        let dimensions =
+            image::load_from_memory(&bytes).map_err(|e| format!("截图 PNG 无效: {e}"))?;
+        let id = util::id();
+        let path = self.data.join("frames").join(format!("{id}.png"));
+        fs::write(&path, &bytes).map_err(|e| e.to_string())?;
+        let mut frame = json!({"id":id,"serial":serial,"path":path,"width":dimensions.width(),"height":dimensions.height(),"capturedAt":util::now()});
+        {
+            let mut frames = self.frames.lock().map_err(|e| e.to_string())?;
+            // Retain only paths and dimensions; previews are returned, not cached.
+            frames.insert(id, frame.clone());
+            if frames.len() > 240 {
+                let mut old: Vec<_> = frames
+                    .values()
+                    .map(|v| (s(v, "capturedAt").to_string(), s(v, "id").to_string()))
+                    .collect();
+                old.sort();
+                for (_, id) in old.into_iter().take(40) {
+                    if let Some(f) = frames.remove(&id) {
+                        let _ = fs::remove_file(s(&f, "path"));
+                    }
+                }
+            }
+        }
+        frame["dataUrl"] = json!(format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        ));
+        Ok(frame)
+    }
+    pub fn frame(&self, id: &str) -> Result<Value> {
+        self.frames
+            .lock()
+            .map_err(|e| e.to_string())?
+            .get(id)
+            .cloned()
+            .ok_or("截图已过期，请重新截图".into())
+    }
+    pub fn import_asset(&self, path: &Path) -> Result<Value> {
+        let metadata = fs::metadata(path).map_err(|e| e.to_string())?;
+        if !metadata.is_file() || metadata.len() > 30 * 1024 * 1024 {
+            return Err("图片必须是 30MB 以内的文件".into());
+        }
+        let image = image::open(path).map_err(|e| e.to_string())?;
+        if image.width() > 16384 || image.height() > 16384 {
+            return Err("图片尺寸过大".into());
+        }
+        let id = util::id();
+        let target = self.data.join("assets").join(format!("{id}.png"));
+        image.save(&target).map_err(|e| e.to_string())?;
+        let value = json!({"id":id,"name":path.file_stem().unwrap_or_default().to_string_lossy(),"path":target,"width":image.width(),"height":image.height(),"calibrated":false,"createdAt":util::now()});
+        self.store.put("asset", s(&value, "id"), &value)?;
+        Ok(value)
+    }
+    pub fn crop(&self, frame_id: &str, name: &str, rect: &Value) -> Result<Value> {
+        let frame = self.frame(frame_id)?;
+        let img = image::open(s(&frame, "path")).map_err(|e| e.to_string())?;
+        let (x, y, w, h) = rect_bounds(rect, img.width(), img.height())?;
+        let crop = img.crop_imm(x, y, w, h);
+        let id = util::id();
+        let target = self.data.join("assets").join(format!("{id}.png"));
+        crop.save(&target).map_err(|e| e.to_string())?;
+        let value = json!({"id":id,"name":name,"path":target,"width":w,"height":h,"calibrated":false,"referenceWidth":img.width(),"referenceHeight":img.height(),"createdAt":util::now()});
+        self.store.put("asset", s(&value, "id"), &value)?;
+        Ok(value)
+    }
+    pub fn asset_image(&self, id: &str) -> Result<String> {
+        let asset = self.store.get("asset", id)?;
+        let bytes = fs::read(s(&asset, "path")).map_err(|e| e.to_string())?;
+        let mime = if bytes.starts_with(b"\x89PNG") {
+            "image/png"
+        } else {
+            "image/jpeg"
+        };
+        Ok(format!(
+            "data:{mime};base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        ))
+    }
+    pub fn inspect(
+        &self,
+        frame: &Value,
+        kind: &str,
+        params: &Value,
+        assets: Option<&HashMap<String, Value>>,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Value> {
+        let mut request = params.clone();
+        request["imagePath"] = frame["path"].clone();
+        match kind {
+            "match" => {
+                request["operation"] = json!("match_templates");
+                let mut templates = Vec::new();
+                for id in arr(params, "assetIds") {
+                    let id = id.as_str().ok_or("素材 ID 无效")?;
+                    let asset = match assets {
+                        Some(assets) => assets.get(id).cloned().ok_or("运行素材快照缺失")?,
+                        None => self.store.get("asset", id)?,
+                    };
+                    templates.push(json!({"id":id,"path":asset["path"]}));
+                }
+                if templates.is_empty() {
+                    return Err("请至少选择一张匹配素材".into());
+                }
+                request["templates"] = json!(templates);
+            }
+            "ocr" => request["operation"] = json!("ocr"),
+            _ => return Err("识别类型无效".into()),
+        };
+        if let Some(rect) = params.get("roi") {
+            if !rect.is_null() {
+                rect_bounds(
+                    rect,
+                    n(frame, "width", 0.0) as u32,
+                    n(frame, "height", 0.0) as u32,
+                )?;
+            }
+        }
+        let mut result = self.vision.request(
+            request,
+            n(&self.settings(), "visionWorkers", 2.0) as usize,
+            &cancelled,
+        )?;
+        if cancelled() {
+            return Err("运行已停止".into());
+        }
+        if kind == "ocr" {
+            let confidence = n(&result, "confidence", 0.0);
+            let number = if confidence >= n(params, "minConfidence", 0.6) {
+                util::parse_number(s(&result, "text"))
+            } else {
+                Value::Null
+            };
+            result["number"] = number;
+            result["numericValid"] = json!(!result["number"].is_null());
+            result["found"] = json!(
+                !s(&result, "text").trim().is_empty()
+                    && confidence >= n(params, "minConfidence", 0.6)
+            );
+        }
+        if kind == "match" && b(&result, "found") && assets.is_none() {
+            let id = s(&result, "assetId");
+            let mut asset = self.store.get("asset", id)?;
+            asset["calibrated"] = json!(true);
+            asset["referenceWidth"] = frame["width"].clone();
+            asset["referenceHeight"] = frame["height"].clone();
+            asset["verifiedAt"] = json!(util::now());
+            self.store.put("asset", id, &asset)?;
+        }
+        Ok(result)
+    }
+    pub fn manual(&self, serial: &str, action: &Value) -> Result<()> {
+        if self.exiting.load(Ordering::SeqCst) {
+            return Err("应用正在退出".into());
+        }
+        let io = self.io_lock(serial)?;
+        let _guard = io.lock().map_err(|e| e.to_string())?;
+        // Check after taking the same lock used by queued task actions, so a
+        // manual command cannot overlap a task that has just resumed.
+        for run in self.store.list("run")? {
+            if s(&run, "deviceSerial") != serial {
+                continue;
+            }
+            let status = s(&run, "status");
+            if status == "running" {
+                return Err("请先暂停此设备正在运行的任务".into());
+            }
+            if status == "paused" {
+                let control = self
+                    .controls
+                    .lock()
+                    .map_err(|e| e.to_string())?
+                    .get(s(&run, "id"))
+                    .cloned();
+                if let Some(control) = control {
+                    if !control.paused.load(Ordering::SeqCst)
+                        || control.permits.load(Ordering::SeqCst) > 0
+                    {
+                        return Err("任务正在恢复或单步执行，请等待再次暂停".into());
+                    }
+                    control.refresh.store(true, Ordering::SeqCst);
+                }
+            }
+        }
+        self.adb().action(serial, s(action, "type"), action, || {
+            self.exiting.load(Ordering::SeqCst)
+        })
+    }
+    pub fn stop_all(&self) {
+        if let Ok(controls) = self.controls.lock() {
+            for control in controls.values() {
+                control.stop.store(true, Ordering::SeqCst);
+            }
+        }
+    }
+    pub fn shutdown(&self) {
+        self.exiting.store(true, Ordering::SeqCst);
+        self.stop_all();
+        self.vision.shutdown();
+    }
+    pub fn cleanup(&self) -> Result<()> {
+        let days = n(&self.settings(), "retentionDays", 7.0).clamp(1.0, 365.0) as i64;
+        let cutoff = chrono::Utc::now() - chrono::Duration::days(days);
+        for run in self.store.list("run")? {
+            if ["queued", "running", "paused"].contains(&s(&run, "status")) {
+                continue;
+            }
+            if chrono::DateTime::parse_from_rfc3339(s(&run, "startedAt")).is_ok_and(|d| d < cutoff)
+            {
+                let id = s(&run, "id");
+                if uuid::Uuid::parse_str(id).is_ok() {
+                    let path = self.data.join("runs").join(id);
+                    if path.is_dir() {
+                        fs::remove_dir_all(path).map_err(|e| e.to_string())?;
+                    }
+                }
+                self.store.delete_run(id)?;
+            }
+        }
+        for entry in fs::read_dir(self.data.join("frames")).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            if entry.file_type().map_err(|e| e.to_string())?.is_file()
+                && entry
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|m| m.elapsed().ok())
+                    .is_some_and(|d| d > Duration::from_secs(86400))
+            {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+        Ok(())
+    }
+}
+pub fn rect_bounds(rect: &Value, width: u32, height: u32) -> Result<(u32, u32, u32, u32)> {
+    let get = |key: &str| -> Result<u32> {
+        let value = rect
+            .get(key)
+            .and_then(Value::as_f64)
+            .ok_or_else(|| format!("区域缺少 {key}"))?;
+        if !value.is_finite() || value < 0.0 || value > 16384.0 {
+            return Err("区域坐标无效".into());
+        }
+        Ok(value.round() as u32)
+    };
+    let (x, y, w, h) = (get("x")?, get("y")?, get("width")?, get("height")?);
+    if w == 0 || h == 0 || x + w > width || y + h > height {
+        return Err("区域超出截图范围".into());
+    }
+    Ok((x, y, w, h))
+}

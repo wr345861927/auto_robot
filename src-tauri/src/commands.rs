@@ -1,0 +1,266 @@
+use crate::{
+    adb, archive,
+    core::Core,
+    runtime, schedule,
+    util::{self, arr, n, s, Result},
+    validation,
+};
+use serde_json::{json, Value};
+use std::{path::PathBuf, process::Command, sync::Arc};
+type State<'a> = tauri::State<'a, Arc<Core>>;
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+pub async fn bootstrap(state: State<'_>) -> Result<Value> {
+    let core = state.inner().clone();
+    blocking(move||{let vision=core.vision.request(json!({"operation":"hello"}),1,||false);Ok(json!({"tasks":core.store.list("task")?,"assets":core.store.list("asset")?,"profiles":core.store.list("profile")?,"schedules":core.store.list("schedule")?,"runs":core.store.list("run")?,"settings":core.settings(),"dataDir":core.data,"visionReady":vision.is_ok(),"visionError":vision.err()}))}).await
+}
+#[tauri::command]
+pub async fn list_devices(state: State<'_>) -> Result<Vec<Value>> {
+    let core = state.inner().clone();
+    blocking(move || core.adb().devices()).await
+}
+#[tauri::command]
+pub async fn connect_device(state: State<'_>, address: String) -> Result<String> {
+    let core = state.inner().clone();
+    blocking(move || {
+        adb::address(&address)?;
+        let response = core.adb().text(None, &["connect", &address])?;
+        if response.contains("failed") || response.contains("cannot") {
+            Err(response)
+        } else {
+            Ok(response)
+        }
+    })
+    .await
+}
+#[tauri::command]
+pub async fn pair_device(state: State<'_>, address: String, code: String) -> Result<String> {
+    let core = state.inner().clone();
+    blocking(move || {
+        adb::address(&address)?;
+        if code.len() != 6 || !code.chars().all(|c| c.is_ascii_digit()) {
+            return Err("无线配对码应为 6 位数字".into());
+        }
+        let response = core.adb().text(None, &["pair", &address, &code])?;
+        if response.contains("failed") || response.contains("Failed") {
+            Err(response)
+        } else {
+            Ok(response)
+        }
+    })
+    .await
+}
+#[tauri::command]
+pub async fn disconnect_device(state: State<'_>, serial: String) -> Result<String> {
+    let core = state.inner().clone();
+    blocking(move || {
+        adb::address(&serial)?;
+        core.adb().text(None, &["disconnect", &serial])
+    })
+    .await
+}
+#[tauri::command]
+pub async fn capture_screen(state: State<'_>, serial: String) -> Result<Value> {
+    let core = state.inner().clone();
+    blocking(move || core.capture(&serial, || false)).await
+}
+#[tauri::command]
+pub async fn get_ui_tree(state: State<'_>, serial: String) -> Result<Vec<Value>> {
+    let core = state.inner().clone();
+    blocking(move || {
+        let io = core.io_lock(&serial)?;
+        let _guard = io.lock().map_err(|e| e.to_string())?;
+        core.adb().ui(&serial)
+    })
+    .await
+}
+#[tauri::command]
+pub async fn manual_action(state: State<'_>, serial: String, action: Value) -> Result<()> {
+    let core = state.inner().clone();
+    blocking(move || core.manual(&serial, &action)).await
+}
+#[tauri::command]
+pub fn validate_task(state: State<'_>, task: Value) -> Result<Vec<String>> {
+    let (mut tasks, assets) = validation::maps(&state)?;
+    tasks.insert(s(&task, "id").into(), task.clone());
+    let mut errors = validation::task_errors(&task, &tasks, &assets);
+    if let Err(e) = validation::closure(s(&task, "id"), &tasks) {
+        errors.push(e);
+    }
+    Ok(errors)
+}
+#[tauri::command]
+pub fn save_task(state: State<'_>, mut task: Value) -> Result<Value> {
+    if !task.is_object() {
+        return Err("任务必须为对象".into());
+    }
+    if s(&task, "id").is_empty() {
+        task["id"] = json!(util::id());
+    }
+    let errors = validate_task(state.clone(), task.clone())?;
+    if !errors.is_empty() {
+        return Err(errors.join("；"));
+    }
+    task["updatedAt"] = json!(util::now());
+    state.store.put("task", s(&task, "id"), &task)?;
+    Ok(task)
+}
+#[tauri::command]
+pub fn delete_task(state: State<'_>, id: String) -> Result<()> {
+    for task in state.store.list("task")? {
+        if s(&task, "id") != id
+            && arr(&task, "nodes")
+                .iter()
+                .any(|node| s(&node["params"], "taskId") == id)
+        {
+            return Err(format!("任务被「{}」引用，不能删除", s(&task, "name")));
+        }
+    }
+    if state
+        .store
+        .list("schedule")?
+        .iter()
+        .any(|v| s(v, "taskId") == id)
+    {
+        return Err("请先删除引用该任务的计划".into());
+    }
+    state.store.delete("task", &id)
+}
+#[tauri::command]
+pub fn save_profile(state: State<'_>, profile: Value) -> Result<()> {
+    if s(&profile, "serial").is_empty() {
+        return Err("设备 serial 不能为空".into());
+    }
+    state.store.put("profile", s(&profile, "serial"), &profile)
+}
+#[tauri::command]
+pub fn save_settings(state: State<'_>, settings: Value) -> Result<()> {
+    if !(500.0..=60000.0).contains(&n(&settings, "previewIntervalMs", 1000.0))
+        || !(1.0..=365.0).contains(&n(&settings, "retentionDays", 7.0))
+        || !(1.0..=2.0).contains(&n(&settings, "visionWorkers", 2.0))
+    {
+        return Err("设置范围无效：预览 500–60000ms，保留 1–365 天，视觉进程 1–2 个".into());
+    }
+    if !s(&settings, "adbPath").is_empty() && !PathBuf::from(s(&settings, "adbPath")).is_file() {
+        return Err("ADB 路径不是现有文件".into());
+    }
+    state.store.put("settings", "app", &settings)
+}
+#[tauri::command]
+pub async fn crop_asset(
+    state: State<'_>,
+    frame_id: String,
+    name: String,
+    rect: Value,
+) -> Result<Value> {
+    let core = state.inner().clone();
+    blocking(move || core.crop(&frame_id, &name, &rect)).await
+}
+#[tauri::command]
+pub async fn import_asset(state: State<'_>, path: String) -> Result<Value> {
+    let core = state.inner().clone();
+    blocking(move || core.import_asset(&PathBuf::from(path))).await
+}
+#[tauri::command]
+pub fn asset_image(state: State<'_>, id: String) -> Result<String> {
+    state.asset_image(&id)
+}
+#[tauri::command]
+pub fn delete_asset(state: State<'_>, id: String) -> Result<()> {
+    for task in state.store.list("task")? {
+        if arr(&task, "nodes").iter().any(|node| {
+            arr(&node["params"], "assetIds")
+                .iter()
+                .any(|asset| asset.as_str() == Some(id.as_str()))
+        }) {
+            return Err(format!("素材被「{}」引用，不能删除", s(&task, "name")));
+        }
+    }
+    let asset = state.store.get("asset", &id)?;
+    state.store.delete("asset", &id)?;
+    let _ = std::fs::remove_file(s(&asset, "path"));
+    Ok(())
+}
+#[tauri::command]
+pub async fn inspect_frame(
+    state: State<'_>,
+    frame_id: String,
+    kind: String,
+    params: Value,
+) -> Result<Value> {
+    let core = state.inner().clone();
+    blocking(move || {
+        if !params.is_object() {
+            return Err("识别参数必须为对象".into());
+        }
+        let frame = core.frame(&frame_id)?;
+        core.inspect(&frame, &kind, &params, None, || false)
+    })
+    .await
+}
+#[tauri::command]
+pub fn save_schedule(state: State<'_>, schedule: Value) -> Result<()> {
+    schedule::save(&state, schedule)
+}
+#[tauri::command]
+pub fn delete_schedule(state: State<'_>, id: String) -> Result<()> {
+    let _guard = state.schedule_lock.lock().map_err(|e| e.to_string())?;
+    state.store.delete("schedule", &id)
+}
+#[tauri::command]
+pub async fn start_run(
+    state: State<'_>,
+    task_id: String,
+    serial: String,
+    step_mode: Option<bool>,
+) -> Result<String> {
+    let core = state.inner().clone();
+    blocking(move || runtime::start(&core, &task_id, &serial, step_mode.unwrap_or(false))).await
+}
+#[tauri::command]
+pub fn control_run(state: State<'_>, run_id: String, action: String) -> Result<()> {
+    runtime::control(&state, &run_id, &action)
+}
+#[tauri::command]
+pub fn stop_all(state: State<'_>) {
+    state.stop_all();
+}
+#[tauri::command]
+pub fn list_runs(state: State<'_>) -> Result<Vec<Value>> {
+    state.store.list("run")
+}
+#[tauri::command]
+pub fn get_run_logs(state: State<'_>, run_id: String) -> Result<Vec<Value>> {
+    state.store.logs(&run_id)
+}
+#[tauri::command]
+pub async fn export_task(state: State<'_>, task_id: String, path: String) -> Result<()> {
+    let core = state.inner().clone();
+    blocking(move || archive::export(&core, &task_id, &PathBuf::from(path))).await
+}
+#[tauri::command]
+pub async fn import_task(state: State<'_>, path: String) -> Result<Vec<Value>> {
+    let core = state.inner().clone();
+    blocking(move || archive::import(&core, &PathBuf::from(path))).await
+}
+#[tauri::command]
+pub async fn cleanup_history(state: State<'_>) -> Result<()> {
+    let core = state.inner().clone();
+    blocking(move || core.cleanup()).await
+}
+#[tauri::command]
+pub fn open_data_dir(state: State<'_>) -> Result<()> {
+    let mut command = Command::new("explorer.exe");
+    util::hide(&mut command);
+    command
+        .arg(&state.data)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}

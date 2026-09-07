@@ -1,0 +1,72 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import { useAppStore, ipc, attempt } from '../store';
+import type { TaskDefinition } from '../types';
+import Icon from './Icon.vue';
+const props = defineProps<{ task: TaskDefinition }>();
+const app = useAppStore(),
+  visible = ref(false),
+  busy = ref(false),
+  serial = ref(''),
+  stepMode = ref(false);
+const errors = ref<string[]>([]);
+const devices = computed(() => app.connected);
+async function open() {
+  serial.value = app.selectedSerial || devices.value[0]?.serial || '';
+  visible.value = true;
+  errors.value = (await attempt(() => ipc<string[]>('validate_task', { task: props.task }))) || [];
+}
+async function start() {
+  busy.value = true;
+  await attempt(async () => {
+    await ipc('start_run', {
+      taskId: props.task.id,
+      serial: serial.value,
+      stepMode: stepMode.value,
+    });
+    visible.value = false;
+  }, '任务已加入设备队列');
+  busy.value = false;
+}
+</script>
+<template>
+  <el-button type="primary" @click.stop="open"><Icon name="play" :size="14" />运行</el-button
+  ><el-dialog v-model="visible" title="运行任务" width="450"
+    ><div class="dialog-task">
+      <strong>{{ task.name }}</strong>
+      <p>同一设备串行执行，不同设备可同时运行。</p>
+    </div>
+    <el-form label-position="top"
+      ><el-form-item label="目标设备"
+        ><el-select v-model="serial" placeholder="选择已连接设备" style="width: 100%"
+          ><el-option
+            v-for="device in devices"
+            :key="device.serial"
+            :value="device.serial"
+            :label="`${app.deviceName(device.serial)} · ${device.serial}`" /></el-select></el-form-item
+      ><el-form-item
+        ><el-checkbox v-model="stepMode">以单步调试模式启动</el-checkbox></el-form-item
+      ></el-form
+    ><el-alert
+      v-if="!devices.length"
+      title="尚无已授权的设备，请先在设备工作台连接。"
+      :closable="false"
+      type="warning"
+    /><el-alert
+      v-for="(error, i) in errors"
+      :key="i"
+      :title="error"
+      :closable="false"
+      type="error"
+    /><template #footer
+      ><el-button @click="visible = false">取消</el-button
+      ><el-button
+        type="primary"
+        :loading="busy"
+        :disabled="!serial || !!errors.length"
+        @click="start"
+        >加入队列</el-button
+      ></template
+    ></el-dialog
+  >
+</template>

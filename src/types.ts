@@ -1,0 +1,357 @@
+export type NodeType =
+  | 'screenshot'
+  | 'match'
+  | 'ocr'
+  | 'locate'
+  | 'click'
+  | 'longPress'
+  | 'swipe'
+  | 'key'
+  | 'text'
+  | 'launch'
+  | 'wait'
+  | 'setVariable'
+  | 'condition'
+  | 'loop'
+  | 'subflow'
+  | 'end';
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+export interface Calibration {
+  width: number;
+  height: number;
+}
+export interface NodeDefinition {
+  id: string;
+  type: NodeType;
+  label: string;
+  position: { x: number; y: number };
+  params: Record<string, any>;
+  breakpoint: boolean;
+}
+export interface EdgeDefinition {
+  id: string;
+  source: string;
+  target: string;
+  sourceHandle: string;
+}
+export interface TaskDefinition {
+  schemaVersion: 1;
+  id: string;
+  name: string;
+  description: string;
+  category: 'game' | 'general' | 'subflow';
+  entryNodeId: string;
+  nodes: NodeDefinition[];
+  edges: EdgeDefinition[];
+  variables: Record<string, any>;
+  limits: { maxDurationSecs: number; maxSteps: number; maxConsumables: number };
+  calibration?: Calibration;
+  updatedAt: string;
+}
+export interface AssetDefinition {
+  schemaVersion?: 1;
+  id: string;
+  name: string;
+  path: string;
+  width: number;
+  height: number;
+  calibrated: boolean;
+  referenceWidth?: number;
+  referenceHeight?: number;
+  verifiedAt?: string;
+  createdAt: string;
+}
+export interface DeviceInfo {
+  serial: string;
+  state: string;
+  model: string;
+  androidVersion?: string;
+  width?: number;
+  height?: number;
+}
+export interface DeviceProfile {
+  schemaVersion?: 1;
+  serial: string;
+  name: string;
+  calibration?: Calibration;
+}
+export interface ScheduleDefinition {
+  schemaVersion?: 1;
+  id: string;
+  name: string;
+  taskId: string;
+  deviceSerial: string;
+  enabled: boolean;
+  kind: 'daily' | 'weekly' | 'interval';
+  time: string;
+  weekdays: number[];
+  intervalMinutes: number;
+  nextRunAt?: string;
+  lastRunAt?: string;
+}
+export interface Settings {
+  schemaVersion?: 1;
+  adbPath: string;
+  previewIntervalMs: number;
+  retentionDays: number;
+  visionWorkers: number;
+}
+export interface RunRecord {
+  schemaVersion?: 1;
+  id: string;
+  taskId: string;
+  taskName: string;
+  deviceSerial: string;
+  status: string;
+  startedAt: string;
+  finishedAt?: string;
+  currentNodeId?: string;
+  error?: string;
+  steps: number;
+}
+export interface LogEntry {
+  id: string;
+  runId: string;
+  at: string;
+  level: string;
+  nodeId?: string;
+  message: string;
+  data?: any;
+}
+export interface Frame {
+  id: string;
+  serial: string;
+  path: string;
+  dataUrl: string;
+  width: number;
+  height: number;
+  capturedAt: string;
+}
+export interface UiNode {
+  text: string;
+  resourceId: string;
+  contentDesc: string;
+  bounds: Rect;
+  className: string;
+}
+export interface Bootstrap {
+  tasks: TaskDefinition[];
+  assets: AssetDefinition[];
+  profiles: DeviceProfile[];
+  schedules: ScheduleDefinition[];
+  runs: RunRecord[];
+  settings: Settings;
+  dataDir: string;
+  visionReady: boolean;
+  visionError?: string | null;
+}
+export const uid = () => crypto.randomUUID();
+export const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));
+export const dateText = (value?: string) =>
+  value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '—';
+export const statusNames: Record<string, string> = {
+  queued: '排队中',
+  running: '运行中',
+  paused: '已暂停',
+  completed: '已完成',
+  failed: '失败',
+  stopped: '已停止',
+  interrupted: '意外中断',
+  device: '已连接',
+  offline: '离线',
+  unauthorized: '等待授权',
+};
+export const activeStatus = (status: string) => ['running', 'paused', 'queued'].includes(status);
+export const nodeMeta: Record<
+  NodeType,
+  {
+    label: string;
+    group: string;
+    color: string;
+    icon: string;
+    description: string;
+    defaults: Record<string, any>;
+  }
+> = {
+  screenshot: {
+    label: '获取屏幕',
+    group: '感知',
+    color: '#4264eb',
+    icon: 'screen',
+    description: '保存当前设备截图',
+    defaults: { output: 'screen' },
+  },
+  match: {
+    label: '图片匹配',
+    group: '感知',
+    color: '#4264eb',
+    icon: 'image',
+    description: '等待一个或多个模板出现',
+    defaults: {
+      assetIds: [],
+      threshold: 0.85,
+      scales: [1],
+      output: 'match',
+      timeoutMs: 10000,
+      pollIntervalMs: 1000,
+    },
+  },
+  ocr: {
+    label: '文字识别',
+    group: '感知',
+    color: '#4264eb',
+    icon: 'scan',
+    description: '读取中英文、数字与百分比',
+    defaults: { output: 'ocr', numeric: true, minConfidence: 0.6 },
+  },
+  locate: {
+    label: '控件定位',
+    group: '感知',
+    color: '#4264eb',
+    icon: 'target',
+    description: '通过 Android 控件树定位',
+    defaults: { field: 'text', value: '', contains: false, output: 'target' },
+  },
+  click: {
+    label: '点击',
+    group: '动作',
+    color: '#0f9d8b',
+    icon: 'pointer',
+    description: '点击识别目标或屏幕坐标',
+    defaults: { target: 'match', consumable: false },
+  },
+  longPress: {
+    label: '长按',
+    group: '动作',
+    color: '#0f9d8b',
+    icon: 'pointer',
+    description: '按住目标一定时间',
+    defaults: { target: 'match', durationMs: 500, consumable: false },
+  },
+  swipe: {
+    label: '滑动',
+    group: '动作',
+    color: '#0f9d8b',
+    icon: 'move',
+    description: '从起点滑动到终点',
+    defaults: { x1: 0, y1: 0, x2: 0, y2: 0, durationMs: 400 },
+  },
+  key: {
+    label: '系统按键',
+    group: '动作',
+    color: '#0f9d8b',
+    icon: 'keyboard',
+    description: '返回、主页及其他系统按键',
+    defaults: { code: 'BACK' },
+  },
+  text: {
+    label: '文本输入',
+    group: '动作',
+    color: '#0f9d8b',
+    icon: 'keyboard',
+    description: '输入 ADB 支持的基础字符',
+    defaults: { text: '' },
+  },
+  launch: {
+    label: '启动应用',
+    group: '动作',
+    color: '#0f9d8b',
+    icon: 'play',
+    description: '打开指定 Android 应用包',
+    defaults: { packageName: '' },
+  },
+  wait: {
+    label: '等待',
+    group: '逻辑',
+    color: '#9965d7',
+    icon: 'clock',
+    description: '等待指定毫秒数',
+    defaults: { durationMs: 1000 },
+  },
+  setVariable: {
+    label: '变量计算',
+    group: '逻辑',
+    color: '#9965d7',
+    icon: 'code',
+    description: '计算表达式并保存变量',
+    defaults: { name: 'value', expression: '0' },
+  },
+  condition: {
+    label: '条件分支',
+    group: '逻辑',
+    color: '#9965d7',
+    icon: 'branch',
+    description: '根据比较结果选择出口',
+    defaults: { expression: 'true' },
+  },
+  loop: {
+    label: '循环',
+    group: '逻辑',
+    color: '#9965d7',
+    icon: 'repeat',
+    description: '按次数或时长执行子流程',
+    defaults: { taskId: '', count: 1, durationSecs: 0 },
+  },
+  subflow: {
+    label: '子流程',
+    group: '逻辑',
+    color: '#9965d7',
+    icon: 'layers',
+    description: '复用另一个任务',
+    defaults: { taskId: '' },
+  },
+  end: {
+    label: '结束',
+    group: '逻辑',
+    color: '#64748b',
+    icon: 'stop',
+    description: '完成当前流程',
+    defaults: { message: '任务完成' },
+  },
+};
+export const handlesFor = (type: NodeType) =>
+  type === 'condition'
+    ? ['true', 'false', 'error']
+    : ['match', 'ocr', 'locate'].includes(type)
+      ? ['success', 'notFound', 'error']
+      : type === 'end'
+        ? []
+        : ['success', 'error'];
+export const handleLabel: Record<string, string> = {
+  success: '成功',
+  notFound: '未找到',
+  true: '满足',
+  false: '不满足',
+  error: '异常',
+};
+export function newTask(): TaskDefinition {
+  const id = uid();
+  const first = uid();
+  return {
+    schemaVersion: 1,
+    id,
+    name: '未命名任务',
+    description: '',
+    category: 'general',
+    entryNodeId: first,
+    nodes: [
+      {
+        id: first,
+        type: 'screenshot',
+        label: '获取屏幕',
+        position: { x: 90, y: 110 },
+        params: { output: 'screen' },
+        breakpoint: false,
+      },
+    ],
+    edges: [],
+    variables: {},
+    limits: { maxDurationSecs: 1800, maxSteps: 10000, maxConsumables: 0 },
+    updatedAt: new Date().toISOString(),
+  };
+}

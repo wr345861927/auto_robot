@@ -1,0 +1,446 @@
+<script setup lang="ts">
+import { computed, onUnmounted, ref, watch } from 'vue';
+import { ElMessage } from 'element-plus';
+import { useAppStore, ipc, attempt, native } from '../store';
+import type { Frame, Rect, UiNode } from '../types';
+import Icon from './Icon.vue';
+const props = withDefaults(
+  defineProps<{
+    serial: string;
+    interactive?: boolean;
+    inspectKind?: string;
+    inspectParams?: Record<string, any>;
+  }>(),
+  { interactive: false },
+);
+const emit = defineEmits<{
+  selection: [
+    value: {
+      frame: Frame;
+      rect?: Rect;
+      point?: { x: number; y: number };
+      swipe?: { x1: number; y1: number; x2: number; y2: number };
+      ui?: UiNode;
+    },
+  ];
+}>();
+const app = useAppStore(),
+  frame = ref<Frame>(),
+  busy = ref(false),
+  imageEl = ref<HTMLImageElement>(),
+  mode = ref('point'),
+  auto = ref(true),
+  drag = ref<{ x: number; y: number }>(),
+  rect = ref<Rect>(),
+  point = ref<{ x: number; y: number }>(),
+  swipe = ref<{ x1: number; y1: number; x2: number; y2: number }>(),
+  assetName = ref('新素材'),
+  assetIds = ref<string[]>([]),
+  result = ref<any>(),
+  uiNodes = ref<UiNode[]>([]),
+  inspectTab = ref('match'),
+  controlText = ref('');
+let timer: ReturnType<typeof setInterval> | undefined;
+const threshold = ref(0.85),
+  scaleText = ref('1'),
+  numeric = ref(true),
+  minConfidence = ref(0.6),
+  inspecting = ref(false);
+const scales = computed(() =>
+  scaleText.value
+    .split(/[,，]/)
+    .map((value) => value.trim())
+    .filter(Boolean)
+    .map(Number),
+);
+const debugError = computed(() => {
+  if (
+    rect.value &&
+    (!(rect.value.width > 0 && rect.value.height > 0) || rect.value.x < 0 || rect.value.y < 0)
+  )
+    return '请框选有效的识别区域，或清除区域后使用全屏。';
+  if (
+    inspectTab.value === 'match' &&
+    (!scales.value.length ||
+      scales.value.length > 32 ||
+      scales.value.some((value) => !Number.isFinite(value) || value < 0.1 || value > 5))
+  )
+    return '缩放倍数需要 1 至 32 个 0.1 至 5 之间的数字。';
+  return '';
+});
+function configuredRect() {
+  const roi = props.inspectParams?.roi;
+  return roi && ['x', 'y', 'width', 'height'].every((key) => typeof roi[key] === 'number')
+    ? { x: roi.x, y: roi.y, width: roi.width, height: roi.height }
+    : undefined;
+}
+function loadInspectionParams() {
+  const params = props.inspectParams || {};
+  inspectTab.value = props.inspectKind === 'ocr' ? 'ocr' : 'match';
+  assetIds.value = Array.isArray(params.assetIds) ? [...params.assetIds] : [];
+  threshold.value = typeof params.threshold === 'number' ? params.threshold : 0.85;
+  scaleText.value = Array.isArray(params.scales) ? params.scales.join(', ') : '1';
+  numeric.value = typeof params.numeric === 'boolean' ? params.numeric : true;
+  minConfidence.value = typeof params.minConfidence === 'number' ? params.minConfidence : 0.6;
+  rect.value = configuredRect();
+  result.value = undefined;
+}
+const active = computed(() =>
+  app.running.find((r) => r.deviceSerial === props.serial && r.status === 'running'),
+);
+const canOperate = computed(() => !!props.serial && !active.value);
+const rectStyle = computed(() =>
+  rect.value && frame.value
+    ? {
+        left: `${(rect.value.x / frame.value.width) * 100}%`,
+        top: `${(rect.value.y / frame.value.height) * 100}%`,
+        width: `${(rect.value.width / frame.value.width) * 100}%`,
+        height: `${(rect.value.height / frame.value.height) * 100}%`,
+      }
+    : {},
+);
+const pointStyle = computed(() =>
+  point.value && frame.value
+    ? {
+        left: `${(point.value.x / frame.value.width) * 100}%`,
+        top: `${(point.value.y / frame.value.height) * 100}%`,
+      }
+    : {},
+);
+async function capture() {
+  if (!props.serial || busy.value || !native) return;
+  busy.value = true;
+  const value = await attempt(() => ipc<Frame>('capture_screen', { serial: props.serial }));
+  if (value && value.serial === props.serial) {
+    if (frame.value && (frame.value.width !== value.width || frame.value.height !== value.height)) {
+      rect.value = undefined;
+      point.value = undefined;
+      swipe.value = undefined;
+    }
+    result.value = undefined;
+    frame.value = value;
+  }
+  if (!value) auto.value = false;
+  busy.value = false;
+}
+watch(
+  () => props.serial,
+  () => {
+    frame.value = undefined;
+    rect.value = configuredRect();
+    point.value = undefined;
+    swipe.value = undefined;
+    result.value = undefined;
+    uiNodes.value = [];
+    auto.value = true;
+    capture();
+  },
+  { immediate: true },
+);
+watch(() => [props.inspectKind, props.inspectParams], loadInspectionParams, { immediate: true });
+watch(
+  auto,
+  (value) => {
+    if (timer) clearInterval(timer);
+    if (value) timer = setInterval(capture, Math.max(500, app.settings.previewIntervalMs));
+  },
+  { immediate: true },
+);
+onUnmounted(() => {
+  if (timer) clearInterval(timer);
+});
+function coords(e: PointerEvent) {
+  if (!frame.value || !imageEl.value) return;
+  const box = imageEl.value.getBoundingClientRect();
+  return {
+    x: Math.round(
+      Math.max(
+        0,
+        Math.min(frame.value.width - 1, ((e.clientX - box.left) / box.width) * frame.value.width),
+      ),
+    ),
+    y: Math.round(
+      Math.max(
+        0,
+        Math.min(frame.value.height - 1, ((e.clientY - box.top) / box.height) * frame.value.height),
+      ),
+    ),
+  };
+}
+function down(e: PointerEvent) {
+  const p = coords(e);
+  if (!p) return;
+  auto.value = false;
+  drag.value = p;
+  point.value = p;
+  rect.value = undefined;
+  swipe.value = undefined;
+  imageEl.value?.setPointerCapture(e.pointerId);
+}
+function move(e: PointerEvent) {
+  if (!drag.value) return;
+  const p = coords(e);
+  if (!p) return;
+  if (mode.value === 'rect')
+    rect.value = {
+      x: Math.min(drag.value.x, p.x),
+      y: Math.min(drag.value.y, p.y),
+      width: Math.abs(p.x - drag.value.x),
+      height: Math.abs(p.y - drag.value.y),
+    };
+  else if (mode.value === 'swipe')
+    swipe.value = { x1: drag.value.x, y1: drag.value.y, x2: p.x, y2: p.y };
+  else point.value = p;
+}
+function up(e: PointerEvent) {
+  if (!drag.value) return;
+  move(e);
+  drag.value = undefined;
+  publish();
+}
+function publish(ui?: UiNode) {
+  if (frame.value)
+    emit('selection', {
+      frame: frame.value,
+      rect: rect.value,
+      point: point.value,
+      swipe: swipe.value,
+      ui,
+    });
+}
+async function manual(type: string, params: Record<string, unknown> = {}) {
+  await attempt(async () => {
+    await ipc('manual_action', { serial: props.serial, action: { type, ...params } });
+    await capture();
+  });
+}
+async function crop() {
+  if (!frame.value || !rect.value?.width || !rect.value?.height) return;
+  await attempt(async () => {
+    await ipc('crop_asset', { frameId: frame.value!.id, name: assetName.value, rect: rect.value });
+    await app.refresh();
+  }, '素材已保存，请进行图片匹配验证');
+}
+async function inspect() {
+  if (!frame.value || inspecting.value || debugError.value) return;
+  auto.value = false;
+  inspecting.value = true;
+  const frameId = frame.value.id,
+    kind = inspectTab.value;
+  const params =
+    kind === 'match'
+      ? {
+          assetIds: [...assetIds.value],
+          threshold: threshold.value,
+          scales: scales.value,
+          roi: rect.value,
+        }
+      : { roi: rect.value, numeric: numeric.value, minConfidence: minConfidence.value };
+  try {
+    const value = await attempt(() => ipc('inspect_frame', { frameId, kind, params }));
+    if (frame.value?.id === frameId) result.value = value;
+    else if (value) ElMessage.info('截图已刷新，请重新验证当前画面');
+    if (value) await app.refresh();
+  } finally {
+    inspecting.value = false;
+  }
+}
+async function uiTree() {
+  auto.value = false;
+  uiNodes.value =
+    (await attempt(() => ipc<UiNode[]>('get_ui_tree', { serial: props.serial }))) || [];
+  if (!uiNodes.value.length)
+    ElMessage.info('当前界面没有可用控件。游戏界面可使用图片或 OCR 定位。');
+}
+function selectUi(ui: UiNode) {
+  rect.value = ui.bounds;
+  point.value = {
+    x: Math.round(ui.bounds.x + ui.bounds.width / 2),
+    y: Math.round(ui.bounds.y + ui.bounds.height / 2),
+  };
+  publish(ui);
+}
+</script>
+<template>
+  <div class="screen-inspector">
+    <div class="screen-toolbar">
+      <div class="actions">
+        <el-button size="small" :disabled="!serial" :loading="busy" @click="capture"
+          ><Icon name="refresh" :size="14" />截图</el-button
+        ><el-checkbox v-model="auto" :disabled="!serial" size="small">自动刷新</el-checkbox>
+      </div>
+      <el-radio-group v-model="mode" size="small"
+        ><el-radio-button value="point">坐标</el-radio-button
+        ><el-radio-button value="rect">框选</el-radio-button
+        ><el-radio-button value="swipe">滑动</el-radio-button></el-radio-group
+      >
+    </div>
+    <div class="screen-stage" :class="{ 'has-frame': !!frame }">
+      <div v-if="frame" class="screen-image-wrap">
+        <img
+          ref="imageEl"
+          :src="frame.dataUrl"
+          class="device-screen"
+          draggable="false"
+          alt="Android 当前屏幕"
+          @pointerdown="down"
+          @pointermove="move"
+          @pointerup="up"
+        />
+        <div v-if="rect" class="selection-rect" :style="rectStyle" />
+        <div v-if="point && !rect" class="selection-point" :style="pointStyle" />
+      </div>
+      <div v-else class="empty-state">
+        <div class="preview-phone">
+          <div class="preview-phone-camera" />
+          <Icon name="link" :size="30" />
+          <div class="preview-phone-bottom" />
+        </div>
+        <h3>等待设备连接</h3>
+        <p>连接设备后，屏幕将显示在这里<br />支持框选区域、坐标取点与识别调试</p>
+        <span class="keyboard-hint">ADB 截图 · 原始像素</span>
+      </div>
+    </div>
+    <div v-if="frame" class="screen-coordinates">
+      <span
+        >{{ frame.width }} × {{ frame.height }}
+        <template v-if="rect">
+          · 区域 {{ rect.x }}, {{ rect.y }}, {{ rect.width }}, {{ rect.height }}</template
+        ><template v-else-if="point"> · 坐标 {{ point.x }}, {{ point.y }}</template
+        ><template v-if="swipe"> → {{ swipe.x2 }}, {{ swipe.y2 }}</template></span
+      ><span>{{ new Date(frame.capturedAt).toLocaleTimeString() }}</span>
+    </div>
+    <div v-if="interactive" class="screen-manual">
+      <el-button size="small" :disabled="!canOperate" @click="manual('key', { code: 'BACK' })"
+        >返回</el-button
+      ><el-button size="small" :disabled="!canOperate" @click="manual('key', { code: 'HOME' })"
+        >主页</el-button
+      ><el-button
+        size="small"
+        :disabled="!canOperate || !point"
+        @click="manual('click', { x: point?.x, y: point?.y })"
+        >点击选中点</el-button
+      ><el-button
+        size="small"
+        :disabled="!canOperate || !swipe"
+        @click="manual('swipe', { ...swipe, durationMs: 400 })"
+        >执行滑动</el-button
+      ><span v-if="active" class="helper">先暂停当前任务，再手动操作。</span>
+    </div>
+    <el-collapse v-if="frame" class="inspect-collapse"
+      ><el-collapse-item title="识别调试与素材截取" name="inspect"
+        ><div class="inspect-details">
+          <div v-if="rect" class="inline-form">
+            <el-input v-model="assetName" placeholder="素材名称" /><el-button @click="crop"
+              ><Icon name="crop" :size="15" />保存为素材</el-button
+            >
+          </div>
+          <el-tabs v-model="inspectTab"
+            ><el-tab-pane label="图片匹配" name="match"
+              ><el-select
+                v-model="assetIds"
+                multiple
+                filterable
+                placeholder="选择要验证的素材"
+                style="width: 100%"
+                ><el-option
+                  v-for="asset in app.assets"
+                  :key="asset.id"
+                  :label="asset.name"
+                  :value="asset.id" /></el-select
+              ><el-form label-position="top" size="small"
+                ><div class="form-two">
+                  <el-form-item label="匹配阈值"
+                    ><el-input-number
+                      v-model="threshold"
+                      :min="0"
+                      :max="1"
+                      :step="0.01"
+                      controls-position="right" /></el-form-item
+                  ><el-form-item label="候选缩放倍数（逗号分隔）"
+                    ><el-input v-model="scaleText" placeholder="0.9, 1, 1.1"
+                  /></el-form-item></div></el-form></el-tab-pane
+            ><el-tab-pane label="OCR 文字与数字" name="ocr"
+              ><p class="helper">在屏幕上框选识别区域，未框选时识别整个屏幕。</p>
+              <el-form label-position="top" size="small"
+                ><div class="form-two">
+                  <el-form-item label="数字解析"
+                    ><el-switch v-model="numeric" active-text="同时解析数字" /></el-form-item
+                  ><el-form-item label="最低识别置信度"
+                    ><el-input-number
+                      v-model="minConfidence"
+                      :min="0"
+                      :max="1"
+                      :step="0.05"
+                      controls-position="right"
+                  /></el-form-item></div></el-form></el-tab-pane
+          ></el-tabs>
+          <div v-if="rect" class="actions">
+            <span class="helper"
+              >识别区域 {{ rect.x }}, {{ rect.y }}, {{ rect.width }}, {{ rect.height }}</span
+            ><el-button
+              size="small"
+              link
+              @click="
+                rect = undefined;
+                result = undefined;
+              "
+              >本次调试使用全屏</el-button
+            >
+          </div>
+          <p v-if="inspectParams" class="helper">
+            已带入当前节点参数。这里修改的调试参数仅用于本次验证；取点或框选会写入当前节点。
+          </p>
+          <p v-if="debugError" class="helper">{{ debugError }}</p>
+          <el-button
+            type="primary"
+            plain
+            :loading="inspecting"
+            :disabled="busy || !!debugError || (inspectTab === 'match' && !assetIds.length)"
+            @click="inspect"
+            >执行{{ inspectTab === 'match' ? '匹配验证' : '文字识别' }}</el-button
+          >
+          <div v-if="result" class="inspection-result">
+            <span class="tiny-label">识别结果</span>
+            <div v-if="result.found !== undefined">
+              <b>{{ result.found ? '匹配成功' : '未找到匹配' }}</b> · 分数
+              {{ result.score?.toFixed(4) }}
+            </div>
+            <div v-if="result.text !== undefined">
+              <b>{{ result.text || '未识别到文字' }}</b>
+              <p>
+                <template v-if="numeric">数值：{{ result.number ?? '无法解析' }} · </template
+                >置信度：{{ result.confidence?.toFixed(3) }}
+              </p>
+            </div>
+            <pre>{{ JSON.stringify(result, null, 2) }}</pre>
+          </div>
+        </div></el-collapse-item
+      ><el-collapse-item title="Android 控件与文本输入" name="tree"
+        ><div class="inspect-details">
+          <el-button @click="uiTree">读取控件树</el-button>
+          <div class="ui-tree-list">
+            <button
+              v-for="(node, index) in uiNodes"
+              :key="index"
+              class="ui-tree-node"
+              @click="selectUi(node)"
+            >
+              <strong>{{
+                node.text || node.contentDesc || node.resourceId || node.className
+              }}</strong
+              ><small>{{ node.resourceId }} · {{ node.bounds.x }},{{ node.bounds.y }}</small>
+            </button>
+          </div>
+          <div v-if="interactive" class="inline-form">
+            <el-input v-model="controlText" placeholder="ADB 基础字符文本" /><el-button
+              :disabled="!canOperate || !controlText"
+              @click="manual('text', { text: controlText })"
+              >输入</el-button
+            >
+          </div>
+        </div></el-collapse-item
+      ></el-collapse
+    >
+  </div>
+</template>

@@ -1,0 +1,157 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import { useAppStore, ipc, attempt } from '../store';
+import { dateText, statusNames, activeStatus } from '../types';
+import type { RunRecord, LogEntry } from '../types';
+import Icon from '../components/Icon.vue';
+const app = useAppStore(),
+  filter = ref('all'),
+  selected = ref<RunRecord>(),
+  logs = ref<LogEntry[]>([]),
+  drawer = ref(false),
+  busy = ref(false);
+const filtered = computed(() =>
+  app.runs.filter((r) => filter.value === 'all' || r.status === filter.value),
+);
+async function refresh() {
+  busy.value = true;
+  const runs = await attempt(() => ipc<RunRecord[]>('list_runs'));
+  if (runs) app.runs = runs;
+  busy.value = false;
+}
+async function detail(run: RunRecord) {
+  selected.value = run;
+  drawer.value = true;
+  logs.value = (await attempt(() => ipc<LogEntry[]>('get_run_logs', { runId: run.id }))) || [];
+}
+async function control(run: RunRecord, action: string) {
+  await attempt(() => ipc('control_run', { runId: run.id, action }));
+}
+const liveLogs = computed(() => {
+  const combined = [...logs.value, ...app.logs.filter((l) => l.runId === selected.value?.id)];
+  return [...new Map(combined.map((l) => [l.id, l])).values()];
+});
+</script>
+<template>
+  <div class="page-heading">
+    <div>
+      <div class="eyebrow">EXECUTION HISTORY</div>
+      <h1>运行记录</h1>
+      <p>每一次执行都可追溯，从节点日志定位问题。</p>
+    </div>
+    <el-button :loading="busy" @click="refresh"
+      ><Icon name="refresh" :size="16" />刷新记录</el-button
+    >
+  </div>
+  <div class="library-toolbar">
+    <div class="filter-tabs">
+      <button
+        v-for="item in [
+          { id: 'all', name: '全部记录' },
+          { id: 'running', name: '运行中' },
+          { id: 'paused', name: '已暂停' },
+          { id: 'completed', name: '已完成' },
+          { id: 'failed', name: '失败' },
+        ]"
+        :key="item.id"
+        :class="{ active: filter === item.id }"
+        @click="filter = item.id"
+      >
+        {{ item.name }}
+      </button>
+    </div>
+    <span class="helper">共 {{ filtered.length }} 条记录</span>
+  </div>
+  <section class="panel">
+    <el-table
+      :data="filtered"
+      empty-text="暂无运行记录。运行一个任务后，记录会出现在这里。"
+      @row-click="detail"
+      class="runs-table"
+      ><el-table-column label="任务名称" min-width="190"
+        ><template #default="{ row }"
+          ><div class="table-task">
+            <span class="mini-task-icon"><Icon name="branch" :size="16" /></span
+            ><strong>{{ row.taskName }}</strong>
+          </div></template
+        ></el-table-column
+      ><el-table-column label="设备" min-width="150"
+        ><template #default="{ row }">{{
+          app.deviceName(row.deviceSerial)
+        }}</template></el-table-column
+      ><el-table-column label="状态" width="110"
+        ><template #default="{ row }"
+          ><span class="run-status" :class="row.status">{{
+            statusNames[row.status] || row.status
+          }}</span></template
+        ></el-table-column
+      ><el-table-column label="开始时间" width="180"
+        ><template #default="{ row }">{{ dateText(row.startedAt) }}</template></el-table-column
+      ><el-table-column label="执行步数" prop="steps" width="100" /><el-table-column
+        label="操作"
+        width="180"
+        ><template #default="{ row }"
+          ><div @click.stop>
+            <el-button
+              v-if="activeStatus(row.status)"
+              link
+              type="primary"
+              @click="control(row, row.status === 'paused' ? 'resume' : 'pause')"
+              >{{ row.status === 'paused' ? '继续' : '暂停' }}</el-button
+            ><el-button
+              v-if="activeStatus(row.status)"
+              link
+              type="danger"
+              @click="control(row, 'stop')"
+              >停止</el-button
+            ><el-button link @click="detail(row)">详情</el-button>
+          </div></template
+        ></el-table-column
+      ></el-table
+    >
+  </section>
+  <el-drawer v-model="drawer" title="运行详情" size="650"
+    ><template v-if="selected"
+      ><div class="run-detail-title">
+        <h2>{{ selected.taskName }}</h2>
+        <span class="run-status" :class="selected.status">{{ statusNames[selected.status] }}</span>
+      </div>
+      <el-descriptions :column="1" border
+        ><el-descriptions-item label="设备">{{ selected.deviceSerial }}</el-descriptions-item
+        ><el-descriptions-item label="开始">{{ dateText(selected.startedAt) }}</el-descriptions-item
+        ><el-descriptions-item label="结束">{{
+          dateText(selected.finishedAt)
+        }}</el-descriptions-item
+        ><el-descriptions-item label="执行步数">{{ selected.steps }}</el-descriptions-item
+        ><el-descriptions-item label="运行 ID">{{
+          selected.id
+        }}</el-descriptions-item></el-descriptions
+      ><el-alert
+        v-if="selected.error"
+        type="error"
+        :title="selected.error"
+        :closable="false"
+        style="margin: 16px 0"
+      />
+      <div class="panel-title">
+        <h3>节点日志</h3>
+        <el-button link @click="detail(selected)">刷新</el-button>
+      </div>
+      <div class="run-log-list">
+        <div v-for="log in liveLogs" :key="log.id" :class="['run-log-item', log.level]">
+          <div>
+            <time>{{ dateText(log.at) }}</time
+            ><span>{{ log.level }}</span>
+          </div>
+          <p>{{ log.message }}</p>
+          <small v-if="log.nodeId">节点：{{ log.nodeId }}</small>
+          <pre v-if="log.data">{{ JSON.stringify(log.data, null, 2) }}</pre>
+        </div>
+        <div v-if="!liveLogs.length" class="empty-state compact">暂无日志</div>
+      </div>
+      <el-button @click="attempt(() => ipc('open_data_dir'))"
+        ><Icon name="folder" :size="16" />打开本地截图与日志目录</el-button
+      ></template
+    ></el-drawer
+  >
+</template>

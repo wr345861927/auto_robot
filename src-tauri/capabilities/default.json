@@ -1,0 +1,1 @@
+{"$schema":"../gen/schemas/desktop-schema.json","identifier":"main","description":"Local desktop UI permissions","windows":["main"],"permissions":["core:default","dialog:default"]}

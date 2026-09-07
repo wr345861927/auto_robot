@@ -1,0 +1,683 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { VueFlow, Handle, Position, useVueFlow } from '@vue-flow/core';
+import type { Connection } from '@vue-flow/core';
+import { Background } from '@vue-flow/background';
+import { Controls } from '@vue-flow/controls';
+import { MiniMap } from '@vue-flow/minimap';
+import { ElMessage } from 'element-plus';
+import { useAppStore, ipc, attempt, native } from '../store';
+import { clone, uid, newTask, nodeMeta, handlesFor, handleLabel, statusNames } from '../types';
+import type { TaskDefinition, NodeDefinition, NodeType, Frame, Rect, UiNode } from '../types';
+import Icon from '../components/Icon.vue';
+import NodeProperties from '../components/NodeProperties.vue';
+import ScreenInspector from '../components/ScreenInspector.vue';
+import RunLauncher from '../components/RunLauncher.vue';
+import VariablesEditor from '../components/VariablesEditor.vue';
+interface EditorEdge {
+  id: string;
+  source: string;
+  target: string;
+  sourceHandle?: string;
+  label?: string;
+  type?: string;
+  animated?: boolean;
+  style?: { stroke: string };
+}
+interface EditorNode {
+  id: string;
+  type: string;
+  position: { x: number; y: number };
+  data: NodeDefinition;
+}
+const app = useAppStore();
+const draft = ref<TaskDefinition>(clone(app.editorTask || newTask())),
+  nodes = ref<EditorNode[]>([]),
+  edges = ref<EditorEdge[]>([]),
+  selectedId = ref(''),
+  selectedEdge = ref(''),
+  history = ref<string[]>([]),
+  saving = ref(false),
+  errors = ref<string[]>([]),
+  inspector = ref(false),
+  taskConfig = ref(false),
+  logOpen = ref(true),
+  variableJson = ref('{}'),
+  dirty = ref(false),
+  lastSaved = ref(''),
+  search = ref('');
+const { screenToFlowCoordinate, fitView } = useVueFlow('task-editor');
+const activeRun = computed(() =>
+  app.runs.find(
+    (r) => r.taskId === draft.value.id && ['running', 'paused', 'queued'].includes(r.status),
+  ),
+);
+const editorLogs = computed(() =>
+  app.logs
+    .filter((l) => app.runs.find((r) => r.id === l.runId)?.taskId === draft.value.id)
+    .slice(-100),
+);
+const selectedNode = computed({
+  get: () => nodes.value.find((n) => n.id === selectedId.value)?.data as NodeDefinition | undefined,
+  set: (v: NodeDefinition | undefined) => {
+    const n = nodes.value.find((n) => n.id === selectedId.value);
+    if (n && v) n.data = v;
+  },
+});
+const variableEditor = ref<InstanceType<typeof VariablesEditor>>(),
+  calibrating = ref(false);
+const groups = ['感知', '动作', '逻辑'];
+function load(task: TaskDefinition) {
+  draft.value = clone(task);
+  nodes.value = task.nodes.map((n) => ({
+    id: n.id,
+    type: 'automation',
+    position: clone(n.position),
+    data: clone(n),
+  }));
+  edges.value = task.edges.map((e) => ({
+    ...e,
+    label: handleLabel[e.sourceHandle] || e.sourceHandle,
+    type: 'smoothstep',
+    animated: false,
+    style: {
+      stroke:
+        e.sourceHandle === 'error' ? '#e5a1a1' : e.sourceHandle === 'false' ? '#c0accf' : '#a3b0c7',
+    },
+  }));
+  selectedId.value = '';
+  history.value = [];
+  errors.value = [];
+  lastSaved.value = app.tasks.some((t) => t.id === task.id)
+    ? JSON.stringify(app.tasks.find((t) => t.id === task.id))
+    : '';
+  dirty.value = JSON.stringify(serialize()) !== lastSaved.value;
+}
+function serialize(): TaskDefinition {
+  return {
+    ...clone(draft.value),
+    nodes: nodes.value.map(
+      (n) => ({ ...clone(n.data), id: n.id, position: clone(n.position) }) as NodeDefinition,
+    ),
+    edges: edges.value.map((e) => ({
+      id: e.id,
+      source: e.source,
+      target: e.target,
+      sourceHandle: e.sourceHandle || 'success',
+    })),
+  };
+}
+function checkpoint() {
+  history.value.push(JSON.stringify(serialize()));
+  if (history.value.length > 60) history.value.shift();
+}
+function undo() {
+  const previous = history.value.pop();
+  if (!previous) return;
+  const remaining = [...history.value];
+  load(JSON.parse(previous));
+  history.value = remaining;
+  dirty.value = true;
+}
+watch(
+  () => app.editorTask,
+  (task) => {
+    if (task && task.id !== draft.value.id) load(app.drafts[task.id] || task);
+  },
+);
+watch(
+  [nodes, edges, draft],
+  () => {
+    dirty.value = JSON.stringify(serialize()) !== lastSaved.value;
+  },
+  { deep: true },
+);
+function addNode(type: NodeType, position?: { x: number; y: number }) {
+  checkpoint();
+  const id = uid(),
+    meta = nodeMeta[type];
+  const definition: NodeDefinition = {
+    id,
+    type,
+    label: meta.label,
+    position: position || {
+      x: 120 + (nodes.value.length % 3) * 260,
+      y: 120 + Math.floor(nodes.value.length / 3) * 150,
+    },
+    params: clone(meta.defaults),
+    breakpoint: false,
+  };
+  nodes.value.push({ id, type: 'automation', position: definition.position, data: definition });
+  selectedId.value = id;
+  if (nodes.value.length === 1) draft.value.entryNodeId = id;
+}
+function dragStart(event: DragEvent, type: NodeType) {
+  event.dataTransfer?.setData('application/auto-robot-node', type);
+  if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copy';
+}
+function drop(event: DragEvent) {
+  event.preventDefault();
+  const type = event.dataTransfer?.getData('application/auto-robot-node') as NodeType;
+  if (type && nodeMeta[type])
+    addNode(type, screenToFlowCoordinate({ x: event.clientX, y: event.clientY }));
+}
+function connect(connection: Connection) {
+  if (connection.source === connection.target) return;
+  checkpoint();
+  const sourceHandle = connection.sourceHandle || 'success';
+  edges.value = edges.value.filter(
+    (e) => !(e.source === connection.source && (e.sourceHandle || 'success') === sourceHandle),
+  );
+  edges.value.push({
+    id: uid(),
+    source: connection.source,
+    target: connection.target,
+    sourceHandle,
+    label: handleLabel[sourceHandle],
+    type: 'smoothstep',
+    style: { stroke: sourceHandle === 'error' ? '#e5a1a1' : '#a3b0c7' },
+  });
+}
+function removeNode() {
+  if (!selectedId.value) return;
+  checkpoint();
+  nodes.value = nodes.value.filter((n) => n.id !== selectedId.value);
+  edges.value = edges.value.filter(
+    (e) => e.source !== selectedId.value && e.target !== selectedId.value,
+  );
+  if (draft.value.entryNodeId === selectedId.value)
+    draft.value.entryNodeId = nodes.value[0]?.id || '';
+  selectedId.value = '';
+}
+function copyNode() {
+  const node = nodes.value.find((n) => n.id === selectedId.value);
+  if (!node) return;
+  checkpoint();
+  const id = uid();
+  nodes.value.push({
+    ...clone(node),
+    id,
+    position: { x: node.position.x + 40, y: node.position.y + 70 },
+    data: { ...clone(node.data), id, label: node.data.label + ' 副本' },
+  });
+  selectedId.value = id;
+}
+function localValidate(task: TaskDefinition) {
+  const errors: string[] = [];
+  if (!task.name.trim()) errors.push('请填写任务名称。');
+  if (!task.nodes.some((n) => n.id === task.entryNodeId)) errors.push('缺少有效起点节点。');
+  const adjacency = new Map<string, string[]>();
+  task.edges.forEach((e) => {
+    adjacency.set(e.source, [...(adjacency.get(e.source) || []), e.target]);
+    if (!task.nodes.find((n) => n.id === e.target)) errors.push('连线目标不存在。');
+  });
+  const done = new Set<string>(),
+    visiting = new Set<string>();
+  function visit(id: string): boolean {
+    if (visiting.has(id)) return true;
+    if (done.has(id)) return false;
+    visiting.add(id);
+    for (const next of adjacency.get(id) || []) if (visit(next)) return true;
+    visiting.delete(id);
+    done.add(id);
+    return false;
+  }
+  if (task.nodes.some((n) => visit(n.id)))
+    errors.push('流程不能直接形成环。请使用循环节点执行子流程。');
+  task.nodes.forEach((n) => {
+    if (n.type === 'loop' && !(n.params.count > 0 || n.params.durationSecs > 0))
+      errors.push(`${n.label}：请配置最大次数或秒数。`);
+    if (['loop', 'subflow'].includes(n.type) && !n.params.taskId)
+      errors.push(`${n.label}：请选择子流程。`);
+    if (n.type === 'match' && !n.params.assetIds?.length)
+      errors.push(`${n.label}：请选择至少一张图片。`);
+  });
+  return errors;
+}
+async function validate() {
+  const task = serialize();
+  errors.value = native
+    ? (await attempt(() => ipc<string[]>('validate_task', { task }))) || ['校验未完成']
+    : localValidate(task);
+  if (!errors.value.length) ElMessage.success('流程校验通过');
+  return !errors.value.length;
+}
+async function save() {
+  saving.value = true;
+  try {
+    const task = serialize();
+    task.updatedAt = new Date().toISOString();
+    errors.value = native ? await ipc<string[]>('validate_task', { task }) : localValidate(task);
+    if (errors.value.length) {
+      ElMessage.warning('请先处理流程校验问题');
+      return;
+    }
+    const saved = await app.saveTask(task);
+    app.editorTask = saved;
+    draft.value.updatedAt = saved.updatedAt;
+    lastSaved.value = JSON.stringify(serialize());
+    dirty.value = false;
+    ElMessage.success(native ? '任务已保存' : '草稿已保存在本次浏览器会话中');
+  } catch (e) {
+    ElMessage.error(String(e));
+  } finally {
+    saving.value = false;
+  }
+}
+async function control(action: string) {
+  if (activeRun.value)
+    await attempt(() => ipc('control_run', { runId: activeRun.value!.id, action }));
+}
+function keydown(e: KeyboardEvent) {
+  if ((e.target as HTMLElement).closest('input,textarea,[contenteditable=true]')) return;
+  if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+    e.preventDefault();
+    save();
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'z') {
+    e.preventDefault();
+    undo();
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'd') {
+    e.preventDefault();
+    copyNode();
+  }
+  if (e.key === 'Delete') {
+    if (selectedEdge.value) {
+      checkpoint();
+      edges.value = edges.value.filter((edge) => edge.id !== selectedEdge.value);
+      selectedEdge.value = '';
+    } else removeNode();
+  }
+}
+function applySelection(selection: {
+  frame: Frame;
+  rect?: Rect;
+  point?: { x: number; y: number };
+  swipe?: { x1: number; y1: number; x2: number; y2: number };
+  ui?: UiNode;
+}) {
+  const node = selectedNode.value;
+  if (!node) return;
+  checkpoint();
+  draft.value.calibration = { width: selection.frame.width, height: selection.frame.height };
+  if (['ocr', 'match'].includes(node.type) && selection.rect) node.params.roi = selection.rect;
+  if (['click', 'longPress'].includes(node.type) && selection.point) {
+    node.params.x = selection.point.x;
+    node.params.y = selection.point.y;
+    delete node.params.target;
+  }
+  if (node.type === 'swipe' && selection.swipe) Object.assign(node.params, selection.swipe);
+  if (node.type === 'locate' && selection.ui) {
+    const ui = selection.ui;
+    node.params.field = ui.resourceId ? 'resourceId' : ui.text ? 'text' : 'contentDesc';
+    node.params.value = ui.resourceId || ui.text || ui.contentDesc;
+  }
+}
+function openConfig() {
+  variableJson.value = JSON.stringify(draft.value.variables, null, 2);
+  taskConfig.value = true;
+}
+async function calibrateTask() {
+  if (!native || !app.selectedSerial || calibrating.value) return;
+  const serial = app.selectedSerial,
+    taskId = draft.value.id;
+  calibrating.value = true;
+  try {
+    const frame = await ipc<Frame>('capture_screen', { serial });
+    if (draft.value.id !== taskId || app.selectedSerial !== serial || frame.serial !== serial) {
+      ElMessage.warning('任务或设备已切换，请重新校准');
+      return;
+    }
+    if (!(frame.width > 0 && frame.height > 0)) throw new Error('截图尺寸无效，请重新获取设备截图');
+    checkpoint();
+    draft.value.calibration = { width: frame.width, height: frame.height };
+    ElMessage.success(`已记录当前任务分辨率 ${frame.width} × ${frame.height}，保存后生效`);
+  } catch (error) {
+    ElMessage.error(String(error));
+  } finally {
+    calibrating.value = false;
+  }
+}
+function applyConfig() {
+  if (variableEditor.value?.validate()) taskConfig.value = false;
+}
+function openSubflow(id: string) {
+  const task = app.tasks.find((t) => t.id === id);
+  if (task) {
+    app.drafts[draft.value.id] = serialize();
+    app.editTask(task);
+  }
+}
+onMounted(() => {
+  load(app.drafts[draft.value.id] || app.editorTask || draft.value);
+  window.addEventListener('keydown', keydown);
+});
+onUnmounted(() => {
+  app.drafts[draft.value.id] = serialize();
+  window.removeEventListener('keydown', keydown);
+});
+</script>
+<template>
+  <div class="editor-shell">
+    <div class="editor-toolbar">
+      <div class="editor-title">
+        <button class="icon-button" aria-label="返回任务库" @click="app.page = 'tasks'">
+          <Icon name="arrow" :size="18" style="transform: rotate(180deg)" />
+        </button>
+        <div>
+          <el-input v-model="draft.name" class="task-name-input" /><span class="editor-save-status"
+            ><span class="status-dot" :class="dirty ? 'warning' : 'good'" />{{
+              !native ? '会话草稿' : dirty ? '未保存的更改' : '已保存'
+            }}
+            · {{ nodes.length }} 个节点</span
+          >
+        </div>
+      </div>
+      <div class="actions">
+        <el-tooltip content="撤销 Ctrl+Z"
+          ><el-button aria-label="撤销上一步" :disabled="!history.length" @click="undo"
+            ><Icon name="undo" :size="17" /></el-button></el-tooltip
+        ><el-button @click="openConfig"><Icon name="settings" :size="16" />任务设置</el-button
+        ><el-button @click="validate">校验</el-button
+        ><el-button :loading="saving" @click="save"><Icon name="save" :size="16" />保存</el-button
+        ><RunLauncher
+          v-if="!dirty && app.tasks.some((t) => t.id === draft.id)"
+          :task="serialize()"
+        /><el-button v-else type="primary" disabled
+          ><Icon name="play" :size="14" />保存后运行</el-button
+        >
+      </div>
+    </div>
+    <div class="editor-main">
+      <aside class="node-library">
+        <div class="panel-title">
+          <h3>节点库</h3>
+          <span class="tiny-label">拖拽添加</span>
+        </div>
+        <div class="node-search">
+          <el-input v-model="search" size="small" placeholder="搜索节点" clearable
+            ><template #prefix><Icon name="search" :size="14" /></template
+          ></el-input>
+        </div>
+        <section v-for="group in groups" :key="group" class="node-group">
+          <div class="node-group-title">{{ group }}</div>
+          <button
+            v-for="(meta, type) in Object.fromEntries(
+              Object.entries(nodeMeta).filter(
+                ([, m]) => m.group === group && m.label.includes(search),
+              ),
+            )"
+            :key="type"
+            draggable="true"
+            class="node-palette-item"
+            @dragstart="dragStart($event, type as NodeType)"
+            @click="addNode(type as NodeType)"
+          >
+            <span :style="{ color: meta.color, background: `${meta.color}12` }"
+              ><Icon :name="meta.icon" :size="16" /></span
+            >{{ meta.label }}<small>+</small>
+          </button>
+        </section>
+        <div class="palette-help">
+          拖动出口圆点连接节点<br />每个出口仅连接一个目标<br />Delete 删除 · Ctrl+D 复制
+        </div>
+      </aside>
+      <div class="editor-canvas" @drop="drop" @dragover.prevent>
+        <div class="canvas-caption">
+          <span class="status-dot good" /> 可视化流程 <span>·</span> 从“起点”开始执行
+        </div>
+        <VueFlow
+          id="task-editor"
+          v-model:nodes="nodes"
+          v-model:edges="edges"
+          :min-zoom="0.2"
+          :max-zoom="2"
+          :default-viewport="{ x: 20, y: 20, zoom: 0.9 }"
+          :delete-key-code="null"
+          @connect="connect"
+          @node-click="
+            (event) => {
+              selectedId = event.node.id;
+              selectedEdge = '';
+            }
+          "
+          @edge-click="
+            (event) => {
+              selectedEdge = event.edge.id;
+              selectedId = '';
+            }
+          "
+          @pane-click="
+            () => {
+              selectedId = '';
+              selectedEdge = '';
+            }
+          "
+          @node-drag-start="checkpoint"
+          ><Background :gap="22" color="#d7dfe9" /><Controls /><MiniMap
+            pannable
+            zoomable
+            :node-color="
+              (node) =>
+                (node.data as NodeDefinition)?.type
+                  ? nodeMeta[(node.data as NodeDefinition).type].color
+                  : '#64748b'
+            " /><template #node-automation="{ id, data, selected }"
+            ><div
+              :class="['automation-node', { selected, executing: activeRun?.currentNodeId === id }]"
+              :style="{ '--node-color': nodeMeta[data.type as NodeType].color }"
+            >
+              <Handle type="target" :position="Position.Left" />
+              <div v-if="draft.entryNodeId === id" class="node-entry">起点</div>
+              <div class="automation-node-title">
+                <span class="node-symbol"
+                  ><Icon :name="nodeMeta[data.type as NodeType].icon" :size="19" /></span
+                ><strong>{{ data.label }}</strong
+                ><span v-if="data.breakpoint" class="breakpoint-dot" title="断点" />
+              </div>
+              <div class="automation-node-type">
+                {{ nodeMeta[data.type as NodeType].label }}
+                <span v-if="data.params.output">→ {{ data.params.output }}</span>
+              </div>
+              <div class="node-outlets">
+                <span
+                  v-for="(handle, i) in handlesFor(data.type)"
+                  :key="handle"
+                  :class="['outlet', handle]"
+                  >{{ handleLabel[handle]
+                  }}<Handle
+                    :id="handle"
+                    type="source"
+                    :position="Position.Right"
+                    :style="{
+                      top: `${67 + i * 22}px`,
+                      background:
+                        handle === 'error'
+                          ? '#e8aaaa'
+                          : handle === 'false'
+                            ? '#b797d1'
+                            : nodeMeta[data.type as NodeType].color,
+                    }"
+                /></span>
+              </div></div></template
+        ></VueFlow>
+        <div v-if="!nodes.length" class="canvas-empty">
+          <Icon name="branch" :size="40" />
+          <h3>搭建你的第一个流程</h3>
+          <p>从左侧拖入节点，然后连接它们。</p>
+        </div>
+        <div v-if="selectedEdge" class="edge-floating">
+          <span>已选择连线</span
+          ><el-button
+            size="small"
+            type="danger"
+            plain
+            @click="
+              checkpoint();
+              edges = edges.filter((e) => e.id !== selectedEdge);
+              selectedEdge = '';
+            "
+            >删除连线</el-button
+          >
+        </div>
+      </div>
+      <aside class="properties-panel" @focusin="checkpoint">
+        <NodeProperties
+          v-if="selectedNode"
+          v-model="selectedNode"
+          :task="serialize()"
+          @inspect="inspector = true"
+          @remove="removeNode"
+          @copy="copyNode"
+          @entry="draft.entryNodeId = selectedId"
+          @open-subflow="openSubflow"
+        />
+        <div v-else class="properties-empty">
+          <Icon name="pointer" :size="31" />
+          <h3>选择一个节点</h3>
+          <p>点击画布中的节点，配置动作、条件和识别参数。</p>
+          <div class="properties-tip">
+            <Icon name="info" :size="16" />识别结果可作为后续节点的变量使用。
+          </div>
+        </div>
+      </aside>
+    </div>
+    <div class="editor-log" :class="{ collapsed: !logOpen }">
+      <div class="editor-log-heading">
+        <button @click="logOpen = !logOpen">
+          <Icon name="terminal" :size="16" />调试日志
+          <span class="count-badge">{{ editorLogs.length }}</span>
+        </button>
+        <div class="actions">
+          <template v-if="activeRun"
+            ><span class="run-status" :class="activeRun.status">{{
+              statusNames[activeRun.status]
+            }}</span
+            ><el-button
+              size="small"
+              @click="control(activeRun.status === 'paused' ? 'resume' : 'pause')"
+              >{{ activeRun.status === 'paused' ? '继续' : '暂停' }}</el-button
+            ><el-button
+              size="small"
+              :disabled="activeRun.status !== 'paused'"
+              @click="control('step')"
+              ><Icon name="step" :size="13" />单步</el-button
+            ><el-button size="small" type="danger" plain @click="control('stop')"
+              >停止</el-button
+            ></template
+          ><el-button size="small" link @click="fitView({ padding: 0.25 })">适应画布</el-button>
+        </div>
+      </div>
+      <div v-if="logOpen" class="log-entries">
+        <div v-for="(error, i) in errors" :key="`error-${i}`" class="log-line error">
+          <span>校验</span><b>{{ error }}</b>
+        </div>
+        <div v-for="log in editorLogs" :key="log.id" :class="['log-line', log.level]">
+          <time>{{ new Date(log.at).toLocaleTimeString() }}</time
+          ><span>{{ log.level.toUpperCase() }}</span
+          ><b>{{ log.message }}</b>
+        </div>
+        <div v-if="!editorLogs.length && !errors.length" class="log-placeholder">
+          <span
+            class="status-dot muted"
+          />保存任务并选择设备开始调试。运行时，当前节点会在画布中高亮。
+        </div>
+      </div>
+    </div>
+    <el-dialog v-model="inspector" title="屏幕取点与区域校准" width="780" destroy-on-close
+      ><div class="inspector-dialog-header">
+        <el-select v-model="app.selectedSerial" placeholder="选择已连接设备"
+          ><el-option
+            v-for="device in app.connected"
+            :key="device.serial"
+            :value="device.serial"
+            :label="app.deviceName(device.serial)" /></el-select
+        ><span class="helper">选取内容将立即填入当前节点，并记录校准分辨率。</span>
+      </div>
+      <ScreenInspector
+        :serial="app.selectedSerial"
+        :inspect-kind="selectedNode?.type"
+        :inspect-params="selectedNode?.params"
+        @selection="applySelection"
+      /><template #footer
+        ><el-button type="primary" @click="inspector = false">完成选择</el-button></template
+      ></el-dialog
+    >
+    <el-dialog v-model="taskConfig" title="任务设置" width="560"
+      ><el-form label-position="top"
+        ><el-form-item label="任务说明"
+          ><el-input v-model="draft.description" type="textarea" :rows="2" /></el-form-item
+        ><el-form-item label="任务分类"
+          ><el-radio-group v-model="draft.category"
+            ><el-radio-button value="general">通用任务</el-radio-button
+            ><el-radio-button value="game">游戏模板</el-radio-button
+            ><el-radio-button value="subflow">子流程</el-radio-button></el-radio-group
+          ></el-form-item
+        >
+        <div class="form-two">
+          <el-form-item label="运行时长上限 / 秒"
+            ><el-input-number
+              v-model="draft.limits.maxDurationSecs"
+              :min="1"
+              :max="86400" /></el-form-item
+          ><el-form-item label="最大执行步数"
+            ><el-input-number v-model="draft.limits.maxSteps" :min="1" :max="1000000"
+          /></el-form-item>
+        </div>
+        <el-form-item label="最多消耗道具次数"
+          ><el-input-number v-model="draft.limits.maxConsumables" :min="0" :max="100000" />
+          <p class="helper">默认 0，阻止标记为消耗道具的操作。</p></el-form-item
+        ><el-form-item label="任务变量"
+          ><VariablesEditor
+            v-if="taskConfig"
+            ref="variableEditor"
+            v-model="draft.variables" /></el-form-item
+        ><el-form-item label="屏幕校准"
+          ><div style="width: 100%">
+            <div class="actions">
+              <span v-if="draft.calibration"
+                >{{ draft.calibration.width }} × {{ draft.calibration.height }}</span
+              ><span v-else>当前任务未校准</span
+              ><el-button
+                v-if="draft.calibration"
+                link
+                :disabled="calibrating"
+                @click="
+                  checkpoint();
+                  delete draft.calibration;
+                "
+                >清除</el-button
+              >
+            </div>
+            <div class="inline-form">
+              <el-select
+                v-model="app.selectedSerial"
+                placeholder="选择已连接设备"
+                :disabled="calibrating"
+                ><el-option
+                  v-for="device in app.connected"
+                  :key="device.serial"
+                  :value="device.serial"
+                  :label="app.deviceName(device.serial)" /></el-select
+              ><el-button
+                :loading="calibrating"
+                :disabled="
+                  !native || !app.connected.some((device) => device.serial === app.selectedSerial)
+                "
+                @click="calibrateTask"
+                >使用当前设备截图校准</el-button
+              >
+            </div>
+            <p class="helper">
+              记录当前任务的屏幕分辨率，保存后生效。包含子流程的任务也需在这里校准；子流程的 OCR
+              区域与坐标需分别取点。
+            </p>
+          </div></el-form-item
+        ></el-form
+      ><template #footer
+        ><el-button type="primary" @click="applyConfig">确定</el-button></template
+      ></el-dialog
+    >
+  </div>
+</template>
