@@ -11,6 +11,7 @@ const app = useAppStore(),
   filter = ref('all'),
   images = ref<Record<string, string>>({}),
   captureDialog = ref(false),
+  verificationAssetId = ref<string>(),
   selected = ref<AssetDefinition>(),
   preview = ref(false);
 const filtered = computed(() =>
@@ -45,6 +46,11 @@ async function importAssets() {
     }
   });
 }
+function openCapture(assetId?: string) {
+  verificationAssetId.value = assetId;
+  preview.value = false;
+  captureDialog.value = true;
+}
 async function remove(asset: AssetDefinition) {
   await attempt(async () => {
     await ElMessageBox.confirm(
@@ -66,7 +72,7 @@ async function remove(asset: AssetDefinition) {
     </div>
     <div class="actions">
       <el-button @click="importAssets"><Icon name="upload" :size="16" />导入图片</el-button
-      ><el-button type="primary" @click="captureDialog = true"
+      ><el-button type="primary" @click="openCapture()"
         ><Icon name="crop" :size="16" />从屏幕截取</el-button
       >
     </div>
@@ -120,7 +126,7 @@ async function remove(asset: AssetDefinition) {
     <div class="empty-illustration"><Icon name="image" :size="46" /></div>
     <h3>给自动化一双眼睛</h3>
     <p>从设备截图中截取按钮，或导入现有图片作为匹配模板。</p>
-    <el-button type="primary" plain @click="captureDialog = true">截取第一张素材</el-button>
+    <el-button type="primary" plain @click="openCapture()">截取第一张素材</el-button>
   </div>
   <div class="hint-panel">
     <Icon name="target" />
@@ -141,19 +147,16 @@ async function remove(asset: AssetDefinition) {
           :label="app.deviceName(device.serial)" /></el-select
       ><span class="helper">选择“框选”拖出区域，然后展开“识别调试与素材截取”。</span>
     </div>
-    <ScreenInspector :serial="app.selectedSerial" /></el-dialog
+    <ScreenInspector
+      :serial="app.selectedSerial"
+      :initial-asset-id="verificationAssetId" /></el-dialog
   ><el-dialog v-model="preview" :title="selected?.name" width="650"
     ><div class="asset-preview">
       <img v-if="selected" :src="images[selected.id]" :alt="selected.name" />
     </div>
     <p class="helper">{{ selected?.path }}</p>
     <template #footer
-      ><el-button
-        type="primary"
-        @click="
-          preview = false;
-          captureDialog = true;
-        "
+      ><el-button type="primary" @click="openCapture(selected?.id)"
         >在设备上验证</el-button
       ></template
     ></el-dialog

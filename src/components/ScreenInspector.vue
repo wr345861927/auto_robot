@@ -9,6 +9,7 @@ const props = withDefaults(
     serial: string;
     interactive?: boolean;
     inspectKind?: string;
+    initialAssetId?: string;
     inspectParams?: Record<string, any>;
   }>(),
   { interactive: false },
@@ -36,6 +37,9 @@ const app = useAppStore(),
   swipe = ref<{ x1: number; y1: number; x2: number; y2: number }>(),
   assetName = ref('新素材'),
   assetIds = ref<string[]>([]),
+  assetImages = ref<Record<string, string>>({}),
+  previewLoading = ref(false),
+  expandedPanels = ref<string[]>([]),
   result = ref<any>(),
   uiNodes = ref<UiNode[]>([]),
   inspectTab = ref('match'),
@@ -52,6 +56,33 @@ const scales = computed(() =>
     .map((value) => value.trim())
     .filter(Boolean)
     .map(Number),
+);
+const selectedAssets = computed(() =>
+  assetIds.value.flatMap((id) => {
+    const asset = app.assets.find((item) => item.id === id);
+    return asset ? [asset] : [];
+  }),
+);
+watch(
+  selectedAssets,
+  async (assets, _, onCleanup) => {
+    let cancelled = false;
+    onCleanup(() => {
+      cancelled = true;
+    });
+    assetImages.value = {};
+    previewLoading.value = assets.length > 0;
+    const images = await Promise.all(
+      assets.map(async (asset) => {
+        const image = await attempt(() => ipc<string>('asset_image', { id: asset.id }));
+        return [asset.id, image || ''] as const;
+      }),
+    );
+    if (cancelled) return;
+    assetImages.value = Object.fromEntries(images);
+    previewLoading.value = false;
+  },
+  { immediate: true },
 );
 const debugError = computed(() => {
   if (
@@ -77,7 +108,12 @@ function configuredRect() {
 function loadInspectionParams() {
   const params = props.inspectParams || {};
   inspectTab.value = props.inspectKind === 'ocr' ? 'ocr' : 'match';
-  assetIds.value = Array.isArray(params.assetIds) ? [...params.assetIds] : [];
+  assetIds.value = props.initialAssetId
+    ? [props.initialAssetId]
+    : Array.isArray(params.assetIds)
+      ? [...params.assetIds]
+      : [];
+  if (props.initialAssetId) expandedPanels.value = ['inspect'];
   threshold.value = typeof params.threshold === 'number' ? params.threshold : 0.85;
   scaleText.value = Array.isArray(params.scales) ? params.scales.join(', ') : '1';
   numeric.value = typeof params.numeric === 'boolean' ? params.numeric : true;
@@ -137,7 +173,9 @@ watch(
   },
   { immediate: true },
 );
-watch(() => [props.inspectKind, props.inspectParams], loadInspectionParams, { immediate: true });
+watch(() => [props.inspectKind, props.inspectParams, props.initialAssetId], loadInspectionParams, {
+  immediate: true,
+});
 watch(
   auto,
   (value) => {
@@ -327,7 +365,7 @@ function selectUi(ui: UiNode) {
         >执行滑动</el-button
       ><span v-if="active" class="helper">先暂停当前任务，再手动操作。</span>
     </div>
-    <el-collapse v-if="frame" class="inspect-collapse"
+    <el-collapse v-if="frame" v-model="expandedPanels" class="inspect-collapse"
       ><el-collapse-item title="识别调试与素材截取" name="inspect"
         ><div class="inspect-details">
           <div v-if="rect" class="inline-form">
@@ -347,8 +385,29 @@ function selectUi(ui: UiNode) {
                   v-for="asset in app.assets"
                   :key="asset.id"
                   :label="asset.name"
-                  :value="asset.id" /></el-select
-              ><el-form label-position="top" size="small"
+                  :value="asset.id"
+              /></el-select>
+              <div class="match-asset-preview" aria-live="polite">
+                <span class="tiny-label">已选素材预览</span>
+                <div v-if="selectedAssets.length" class="match-asset-grid">
+                  <div v-for="asset in selectedAssets" :key="asset.id" class="match-asset-card">
+                    <div class="match-asset-image">
+                      <img
+                        v-if="assetImages[asset.id]"
+                        :src="assetImages[asset.id]"
+                        :alt="asset.name"
+                      />
+                      <span v-else class="helper">{{
+                        previewLoading ? '加载中…' : '素材预览加载失败'
+                      }}</span>
+                    </div>
+                    <strong>{{ asset.name }}</strong>
+                    <span class="helper">{{ asset.width }} × {{ asset.height }}</span>
+                  </div>
+                </div>
+                <p v-else class="helper">选择素材后，可在这里预览待匹配的图片。</p>
+              </div>
+              <el-form label-position="top" size="small"
                 ><div class="form-two">
                   <el-form-item label="匹配阈值"
                     ><el-input-number
@@ -444,3 +503,42 @@ function selectUi(ui: UiNode) {
     >
   </div>
 </template>
+<style scoped>
+.match-asset-preview {
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 8px;
+}
+.match-asset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+  margin-top: 8px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+.match-asset-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.match-asset-card strong {
+  overflow-wrap: anywhere;
+}
+.match-asset-image {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 112px;
+  padding: 8px;
+  border-radius: 6px;
+  background: repeating-conic-gradient(#eef1f6 0% 25%, #fff 0% 50%) 0 0 / 16px 16px;
+}
+.match-asset-image img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+</style>

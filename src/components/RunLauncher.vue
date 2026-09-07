@@ -31,7 +31,7 @@ async function start() {
 </script>
 <template>
   <el-button type="primary" @click.stop="open"><Icon name="play" :size="14" />运行</el-button
-  ><el-dialog v-model="visible" title="运行任务" width="450"
+  ><el-dialog v-model="visible" title="运行任务" width="450" append-to-body
     ><div class="dialog-task">
       <strong>{{ task.name }}</strong>
       <p>同一设备串行执行，不同设备可同时运行。</p>
