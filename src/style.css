@@ -628,10 +628,10 @@ p {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.device-card > div > span {
+.device-select > div > span {
   font-size: 9px;
 }
-.device-card > div > span .status-dot {
+.device-select > div > span .status-dot {
   margin-right: 5px;
 }
 .device-symbol {
@@ -1091,6 +1091,50 @@ p {
   background: #fff9e9;
   padding: 2px 6px;
   border-radius: 3px;
+}
+.calibration-button {
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+}
+.calibration-button:hover {
+  text-decoration: underline;
+}
+.calibration-list {
+  max-height: 55vh;
+  overflow-y: auto;
+}
+.calibration-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 16px 0;
+  border-bottom: 1px solid #e8edf5;
+}
+.calibration-item ul {
+  padding-left: 20px;
+  line-height: 1.8;
+}
+.device-select {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  padding: 0;
+}
+.device-select > div {
+  min-width: 0;
+  flex: 1;
+}
+.device-select small {
+  overflow-wrap: anywhere;
 }
 .task-card-footer {
   display: flex;

@@ -44,6 +44,8 @@ export const useAppStore = defineStore('app', () => {
     logs = ref<LogEntry[]>([]),
     selectedSerial = ref(''),
     editorTask = ref<TaskDefinition | null>(null),
+    editorNodeId = ref(''),
+    editorShowConfig = ref(false),
     loading = ref(false),
     dataDir = ref(''),
     visionReady = ref(false),
@@ -80,6 +82,16 @@ export const useAppStore = defineStore('app', () => {
     polling = true;
     try {
       devices.value = await ipc<DeviceInfo[]>('list_devices');
+      for (const device of connected.value) {
+        if (profiles.value.some((p) => p.serial === device.serial)) continue;
+        const profile: DeviceProfile = {
+          schemaVersion: 1,
+          serial: device.serial,
+          name: device.model || device.serial,
+        };
+        await ipc('save_profile', { profile });
+        if (!profiles.value.some((p) => p.serial === device.serial)) profiles.value.push(profile);
+      }
       connectionError.value = '';
       if (!selectedSerial.value) selectedSerial.value = connected.value[0]?.serial || '';
     } catch (e) {
@@ -126,7 +138,9 @@ export const useAppStore = defineStore('app', () => {
     else tasks.value[index] = saved;
     return saved;
   }
-  function editTask(task: TaskDefinition) {
+  function editTask(task: TaskDefinition, nodeId = '', showConfig = false) {
+    editorNodeId.value = nodeId;
+    editorShowConfig.value = showConfig;
     editorTask.value = task;
     page.value = 'editor';
   }
@@ -152,6 +166,8 @@ export const useAppStore = defineStore('app', () => {
     logs,
     selectedSerial,
     editorTask,
+    editorNodeId,
+    editorShowConfig,
     loading,
     dataDir,
     visionReady,

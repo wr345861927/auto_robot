@@ -85,7 +85,10 @@ function load(task: TaskDefinition) {
         e.sourceHandle === 'error' ? '#e5a1a1' : e.sourceHandle === 'false' ? '#c0accf' : '#a3b0c7',
     },
   }));
-  selectedId.value = '';
+  selectedId.value = app.editorNodeId;
+  taskConfig.value = app.editorShowConfig;
+  app.editorNodeId = '';
+  app.editorShowConfig = false;
   history.value = [];
   errors.value = [];
   lastSaved.value = app.tasks.some((t) => t.id === task.id)
@@ -436,6 +439,9 @@ onUnmounted(() => {
           :default-viewport="{ x: 20, y: 20, zoom: 0.9 }"
           :delete-key-code="null"
           @connect="connect"
+          @nodes-initialized="
+            selectedId && fitView({ nodes: [selectedId], maxZoom: 1, padding: 0.5 })
+          "
           @node-click="
             (event) => {
               selectedId = event.node.id;
@@ -465,7 +471,13 @@ onUnmounted(() => {
                   : '#64748b'
             " /><template #node-automation="{ id, data, selected }"
             ><div
-              :class="['automation-node', { selected, executing: activeRun?.currentNodeId === id }]"
+              :class="[
+                'automation-node',
+                {
+                  selected: selected || selectedId === id,
+                  executing: activeRun?.currentNodeId === id,
+                },
+              ]"
               :style="{ '--node-color': nodeMeta[data.type as NodeType].color }"
             >
               <Handle type="target" :position="Position.Left" />

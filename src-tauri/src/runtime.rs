@@ -681,7 +681,10 @@ impl Context<'_> {
                     {
                         return Err("识别结果没有可点击区域，请使用图片/控件定位或校准后的固定坐标；没有发送点击".into());
                     }
-                    if kind == "click" && ["match", "locate"].contains(&locator_kind.as_str()) {
+                    if kind == "click"
+                        && p.get("randomPoint").and_then(Value::as_bool).unwrap_or(true)
+                        && ["match", "locate"].contains(&locator_kind.as_str())
+                    {
                         let frame = self.frame.as_ref().ok_or("缺少当前设备截图，没有发送操作")?;
                         // 在目标与屏幕相交区域内均匀抽取整数像素，不包含右侧和底部边界。
                         for (axis, size) in [("x", "width"), ("y", "height")] {

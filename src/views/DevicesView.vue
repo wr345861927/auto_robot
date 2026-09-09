@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { useAppStore, ipc, attempt } from '../store';
 import { statusNames } from '../types';
+import type { DeviceInfo, DeviceProfile } from '../types';
 import Icon from '../components/Icon.vue';
 import ScreenInspector from '../components/ScreenInspector.vue';
 import RunLauncher from '../components/RunLauncher.vue';
@@ -16,17 +17,60 @@ const connecting = ref(false),
 const selected = computed(() => app.devices.find((d) => d.serial === app.selectedSerial));
 const queue = computed(() => app.running.filter((r) => r.deviceSerial === app.selectedSerial));
 const selectedTask = computed(() => app.tasks.find((t) => t.id === taskId.value));
+const reconnecting = ref('');
+const knownDevices = computed(() => [
+  ...app.devices,
+  ...app.profiles
+    .filter((p) => !app.devices.some((d) => d.serial === p.serial))
+    .map((p) => ({ serial: p.serial, model: p.name, state: 'offline' }) as DeviceInfo),
+]);
+async function connectAddress(value: string) {
+  const target = value.trim();
+  await ipc('connect_device', { address: target });
+  const devices = await ipc<DeviceInfo[]>('list_devices');
+  const device = devices.find((d) => d.serial === target && d.state === 'device');
+  if (!device)
+    throw new Error(
+      '设备尚未连接成功，请检查连接地址、设备网络及调试授权。无线调试端口变化时需重新填写连接地址。',
+    );
+  if (!app.profiles.some((p) => p.serial === target)) {
+    const profile: DeviceProfile = {
+      schemaVersion: 1,
+      serial: target,
+      name: device.model || target,
+    };
+    await ipc('save_profile', { profile });
+    if (!app.profiles.some((p) => p.serial === target)) app.profiles.push(profile);
+  }
+  app.devices = devices;
+  app.selectedSerial = target;
+}
+async function reconnect(device: DeviceInfo) {
+  if (reconnecting.value || busy.value) return;
+  if (!device.serial.includes(':')) {
+    connectionTab.value = 'usb';
+    connecting.value = true;
+    await app.refreshDevices();
+    return;
+  }
+  reconnecting.value = device.serial;
+  try {
+    await attempt(() => connectAddress(device.serial), '设备已连接');
+  } finally {
+    reconnecting.value = '';
+  }
+}
 async function connect() {
   busy.value = true;
   await attempt(
     async () => {
       if (connectionTab.value === 'pair')
         await ipc('pair_device', { address: pairingAddress.value, code: code.value });
-      else await ipc('connect_device', { address: address.value });
+      else await connectAddress(address.value);
       await app.refreshDevices();
       if (connectionTab.value === 'connect') connecting.value = false;
     },
-    connectionTab.value === 'pair' ? '配对完成，请使用连接端口连接' : '设备连接请求已发送',
+    connectionTab.value === 'pair' ? '配对完成，请使用连接端口连接' : '设备已连接并保存',
   );
   busy.value = false;
 }
@@ -89,11 +133,11 @@ async function control(runId: string, action: string) {
     <section class="panel device-list">
       <div class="panel-title">
         <h3>
-          我的设备 <span class="count-badge">{{ app.devices.length }}</span>
+          我的设备 <span class="count-badge">{{ knownDevices.length }}</span>
         </h3>
         <Icon name="phone" :size="17" />
       </div>
-      <div v-if="!app.devices.length" class="empty-state device-empty">
+      <div v-if="!knownDevices.length" class="empty-state device-empty">
         <div class="empty-device">
           <Icon name="phone" :size="50" /><span class="status-dot muted" />
         </div>
@@ -101,30 +145,45 @@ async function control(runId: string, action: string) {
         <p>通过 USB 连接并开启 USB 调试<br />或添加无线设备与模拟器。</p>
         <el-button @click="connecting = true"><Icon name="plus" :size="15" />添加设备</el-button>
       </div>
-      <button
-        v-for="device in app.devices"
+      <div
+        v-for="device in knownDevices"
         :key="device.serial"
         :class="['device-card', { selected: app.selectedSerial === device.serial }]"
-        @click="app.selectedSerial = device.serial"
       >
-        <span class="device-symbol"><Icon name="phone" :size="27" /></span>
-        <div>
-          <strong>{{ app.deviceName(device.serial) }}</strong
-          ><small>{{ device.serial }}</small
-          ><span
-            ><span class="status-dot" :class="device.state === 'device' ? 'good' : 'muted'" />{{
-              statusNames[device.state] || device.state
-            }}
-            <template v-if="device.androidVersion"
-              >· Android {{ device.androidVersion }}</template
-            ></span
-          >
-        </div>
-        <Icon name="chevron" :size="16" />
-      </button>
+        <button class="device-select" @click="app.selectedSerial = device.serial">
+          <span class="device-symbol"><Icon name="phone" :size="27" /></span>
+          <div>
+            <strong>{{ app.deviceName(device.serial) }}</strong
+            ><small>{{ device.serial }}</small
+            ><span
+              ><span class="status-dot" :class="device.state === 'device' ? 'good' : 'muted'" />{{
+                statusNames[device.state] || device.state
+              }}
+              <template v-if="device.androidVersion"
+                >· Android {{ device.androidVersion }}</template
+              ></span
+            >
+          </div>
+          <Icon name="chevron" :size="16" />
+        </button>
+        <el-button
+          v-if="device.state !== 'device'"
+          size="small"
+          type="primary"
+          plain
+          :loading="reconnecting === device.serial"
+          :disabled="!!reconnecting || busy"
+          @click="reconnect(device)"
+        >
+          {{ device.serial.includes(':') ? '连接' : '连接指引' }}
+        </el-button>
+      </div>
       <div class="device-tip">
         <Icon name="info" :size="16" />
-        <p>首次连接需要在手机上允许 USB 调试授权。</p>
+        <p>
+          连接成功后自动保存。无线设备和模拟器可点击重连；USB
+          设备需插入数据线并授权。无线端口变化时请重新添加连接地址。
+        </p>
       </div>
     </section>
     <section class="panel screen-panel">
@@ -134,7 +193,7 @@ async function control(runId: string, action: string) {
         </h3>
         <div class="actions">
           <el-button
-            v-if="selected?.serial.includes(':')"
+            v-if="selected?.state === 'device' && selected.serial.includes(':')"
             size="small"
             link
             type="danger"
@@ -145,7 +204,10 @@ async function control(runId: string, action: string) {
           }}</span>
         </div>
       </div>
-      <ScreenInspector :serial="app.selectedSerial" :interactive="true" />
+      <ScreenInspector
+        :serial="selected?.state === 'device' ? app.selectedSerial : ''"
+        :interactive="true"
+      />
     </section>
     <section class="panel queue-panel">
       <div class="panel-title">

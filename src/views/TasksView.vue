@@ -8,10 +8,22 @@ import type { TaskDefinition } from '../types';
 import Icon from '../components/Icon.vue';
 import RunLauncher from '../components/RunLauncher.vue';
 import SchedulesPanel from '../components/SchedulesPanel.vue';
+import { calibrationIssues, type CalibrationIssue } from '../calibration';
+const calibrationTask = ref<TaskDefinition | null>(null);
 const app = useAppStore(),
   category = ref('all'),
   search = ref(''),
   tab = ref('tasks');
+const checks = computed(
+  () => new Map(app.tasks.map((task) => [task.id, calibrationIssues(task, app.tasks, app.assets)])),
+);
+const currentIssues = computed(() =>
+  calibrationTask.value ? checks.value.get(calibrationTask.value.id) || [] : [],
+);
+function openCalibration(issue: CalibrationIssue) {
+  calibrationTask.value = null;
+  app.editTask(issue.task, issue.nodeId, !issue.nodeId);
+}
 const filtered = computed(() =>
   app.tasks.filter(
     (t) =>
@@ -142,8 +154,12 @@ async function exportBundle(task: TaskDefinition) {
         </p>
         <div class="task-meta">
           <span><Icon name="branch" :size="13" />{{ task.nodes.length }} 个节点</span
-          ><span v-if="task.category === 'game' && !task.calibration" class="calibration-warning"
-            >待校准</span
+          ><button
+            v-if="checks.get(task.id)?.length"
+            class="calibration-warning calibration-button"
+            @click="calibrationTask = task"
+          >
+            待校准 · 查看清单</button
           ><span v-else>{{ dateText(task.updatedAt).split(' ')[0] }}</span>
         </div>
         <div class="task-card-footer">
@@ -170,4 +186,41 @@ async function exportBundle(task: TaskDefinition) {
       </div>
     </div></template
   ><SchedulesPanel v-else />
+  <el-dialog
+    :model-value="!!calibrationTask"
+    :title="`${calibrationTask?.name || ''} · 校准清单`"
+    width="720"
+    @close="calibrationTask = null"
+  >
+    <p class="helper">
+      包含当前任务及引用的子流程。点击节点可打开对应流程的参数；素材需在素材库完成匹配验证，修改流程后请保存。
+    </p>
+    <div class="calibration-list">
+      <div
+        v-for="issue in currentIssues"
+        :key="`${issue.task.id}:${issue.nodeId}`"
+        class="calibration-item"
+      >
+        <div>
+          <strong>{{ issue.label }}</strong>
+          <p class="helper">所属流程：{{ issue.task.name }}</p>
+          <ul>
+            <li v-for="reason in issue.reasons" :key="reason">{{ reason }}</li>
+          </ul>
+        </div>
+        <el-button type="primary" plain size="small" @click="openCalibration(issue)">{{
+          issue.nodeId ? '定位节点' : '任务设置'
+        }}</el-button>
+      </div>
+    </div>
+    <template #footer
+      ><el-button
+        @click="
+          calibrationTask = null;
+          app.page = 'assets';
+        "
+        >前往素材库</el-button
+      ><el-button @click="calibrationTask = null">关闭</el-button></template
+    >
+  </el-dialog>
 </template>

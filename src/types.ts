@@ -224,7 +224,7 @@ export const nodeMeta: Record<
     color: '#0f9d8b',
     icon: 'pointer',
     description: '点击识别目标或屏幕坐标',
-    defaults: { target: 'match', consumable: false },
+    defaults: { target: 'match', randomPoint: true, consumable: false },
   },
   longPress: {
     label: '长按',

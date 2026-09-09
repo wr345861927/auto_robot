@@ -16,6 +16,12 @@ const emit = defineEmits<{
 }>();
 const app = useAppStore();
 const params = computed(() => node.value.params);
+const randomPoint = computed({
+  get: () => params.value.randomPoint !== false,
+  set: (value: boolean) => {
+    params.value.randomPoint = value;
+  },
+});
 const timeoutMin = computed({
   get: () => params.value.timeoutMinMs ?? params.value.timeoutMs ?? 10000,
   set: (value: number) => {
@@ -200,6 +206,11 @@ const scales = computed({
         </div>
         <el-form-item v-else label="目标变量名"
           ><el-input v-model="params.target" placeholder="match / target" /></el-form-item
+        ><el-form-item v-if="node.type === 'click' && !useCoords" label="点击点位"
+          ><el-switch v-model="randomPoint" active-text="随机点位" inactive-text="中心点" />
+          <p class="helper">
+            开启后在图片或控件区域内随机取点，关闭后点击目标中心。
+          </p> </el-form-item
         ><el-form-item v-if="node.type === 'longPress'" label="按住时长 / ms"
           ><el-input-number v-model="params.durationMs" :min="100" :max="60000" /></el-form-item
         ><el-checkbox v-model="params.consumable">此操作消耗道具（计入耗材上限）</el-checkbox
