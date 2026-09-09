@@ -560,29 +560,8 @@ impl Context<'_> {
                 }
             });
         }
-        let legacy_timeout = n(p, "timeoutMs", 10000.0).clamp(0.0, 300000.0);
-        let minimum = n(p, "timeoutMinMs", legacy_timeout);
-        let maximum = n(p, "timeoutMaxMs", legacy_timeout);
-        if !minimum.is_finite()
-            || !maximum.is_finite()
-            || minimum < 0.0
-            || maximum > 300000.0
-            || minimum > maximum
-        {
-            return Err("超时范围必须满足 0 ≤ 最小值 ≤ 最大值 ≤ 300000 毫秒".into());
-        }
-        let minimum = minimum as u64;
-        let maximum = maximum as u64;
-        // UUID v4 的前四个字节是随机位；拒绝尾部余数以均匀抽取整数毫秒。
-        let span = maximum - minimum + 1;
-        let limit = (u32::MAX as u64 + 1) / span * span;
-        let timeout = loop {
-            let id = uuid::Uuid::new_v4();
-            let random = u32::from_le_bytes(id.as_bytes()[..4].try_into().unwrap()) as u64;
-            if random < limit {
-                break minimum + random % span;
-            }
-        };
+        // 旧范围配置以原最大值作为固定匹配超时，不再随机抽取。
+        let timeout = n(p, "timeoutMs", n(p, "timeoutMaxMs", 10000.0)).clamp(0.0, 300000.0) as u64;
         let start = Instant::now();
         loop {
             let frame = self.capture()?;
@@ -913,6 +892,7 @@ impl Context<'_> {
         })?;
         let mut values = json!({});
         let mut errors = Vec::new();
+        let mut owners: HashMap<String, Vec<String>> = HashMap::new();
         for (child, result) in results {
             match result {
                 Ok(()) => {
@@ -924,6 +904,12 @@ impl Context<'_> {
                         .filter(|(key, _)| child.writes.contains(*key))
                         .map(|(key, value)| (key.clone(), value.clone()))
                         .collect();
+                    for name in exported.keys() {
+                        owners
+                            .entry(name.clone())
+                            .or_default()
+                            .push(child.branch_name.clone());
+                    }
                     values[&child.branch_name] = Value::Object(exported);
                     for (name, locator) in child.locators {
                         if !child
@@ -937,6 +923,25 @@ impl Context<'_> {
                     }
                 }
                 Err(error) => errors.push(format!("{}: {error}", child.branch_name)),
+            }
+        }
+        if errors.is_empty() {
+            for (name, branches) in owners {
+                if branches.len() != 1 || name == output {
+                    self.log("warn", Some(&self.node_id),
+                        &format!("并行变量 {name} 存在同名冲突，仅保留分支结果；请通过 {output}.分支名.{name} 读取或修改结果变量名"),
+                        json!({"variable":name,"branches":branches}));
+                    continue;
+                }
+                self.variables[&name] = values[&branches[0]][&name].clone();
+                self.writes.insert(name.clone());
+                // Replacing a value also replaces its provenance; never retain an old locator.
+                self.locators
+                    .retain(|key, _| key != &name && !key.starts_with(&format!("{name}.")));
+                let qualified = format!("{output}.{}.{name}", branches[0]);
+                if let Some(locator) = self.locators.get(&qualified).cloned() {
+                    self.locators.insert(name, locator);
+                }
             }
         }
         self.variables[output] = values;
@@ -986,6 +991,30 @@ impl Context<'_> {
                 return Ok(if found { "success" } else { "notFound" }.into());
             }
             "click" | "longPress" | "swipe" | "key" | "text" | "launch" => {
+                if ["click", "longPress", "swipe"].contains(&kind) {
+                    if let Some((minimum, maximum)) = validation::action_delay_range(p)? {
+                        let span = maximum - minimum + 1;
+                        let limit = (u32::MAX as u64 + 1) / span * span;
+                        // 拒绝随机数尾部余数，使范围内每个整数毫秒值被等概率抽取。
+                        let delay = loop {
+                            let id = uuid::Uuid::new_v4();
+                            let random =
+                                u32::from_le_bytes(id.as_bytes()[..4].try_into().unwrap()) as u64;
+                            if random < limit {
+                                break minimum + random % span;
+                            }
+                        };
+                        self.core.log(
+                            &self.job.id,
+                            "info",
+                            Some(s(node, "id")),
+                            &format!("动作前等待 {delay} 毫秒"),
+                            json!({"delayMs":delay,"delayMinMs":minimum,"delayMaxMs":maximum,"branchId":self.key}),
+                        );
+                        // 等待期间不占用设备；之后再重新定位，保持暂停和停止可响应。
+                        self.wait(delay)?;
+                    }
+                }
                 let _lease = self.lease()?;
                 let mut action = p.clone();
                 if ["click", "longPress"].contains(&kind) && p.get("x").is_none() {

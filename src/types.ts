@@ -222,8 +222,7 @@ export const nodeMeta: Record<
       threshold: 0.85,
       scales: [1],
       output: 'match',
-      timeoutMinMs: 10000,
-      timeoutMaxMs: 10000,
+      timeoutMs: 10000,
       pollIntervalMs: 1000,
     },
   },
@@ -249,7 +248,13 @@ export const nodeMeta: Record<
     color: '#0f9d8b',
     icon: 'pointer',
     description: '点击识别目标或屏幕坐标',
-    defaults: { target: 'match', randomPoint: true, consumable: false },
+    defaults: {
+      target: 'match',
+      randomPoint: true,
+      consumable: false,
+      delayMinMs: null,
+      delayMaxMs: null,
+    },
   },
   longPress: {
     label: '长按',
@@ -257,7 +262,13 @@ export const nodeMeta: Record<
     color: '#0f9d8b',
     icon: 'pointer',
     description: '按住目标一定时间',
-    defaults: { target: 'match', durationMs: 500, consumable: false },
+    defaults: {
+      target: 'match',
+      durationMs: 500,
+      consumable: false,
+      delayMinMs: null,
+      delayMaxMs: null,
+    },
   },
   swipe: {
     label: '滑动',
@@ -265,7 +276,7 @@ export const nodeMeta: Record<
     color: '#0f9d8b',
     icon: 'move',
     description: '从起点滑动到终点',
-    defaults: { x1: 0, y1: 0, x2: 0, y2: 0, durationMs: 400 },
+    defaults: { x1: 0, y1: 0, x2: 0, y2: 0, durationMs: 400, delayMinMs: null, delayMaxMs: null },
   },
   key: {
     label: '系统按键',

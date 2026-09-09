@@ -101,6 +101,31 @@ pub(super) fn run(core: &Core) -> Result<Value> {
     {
         return Err(format!("变量隔离或汇合重复: {vars}"));
     }
+    let mut direct = base.clone();
+    direct["variables"]["archerInput"] = json!({"number":0.08});
+    direct["variables"]["shieldInput"] = json!({"number":0.05});
+    direct["variables"]["archer"] = json!({"number":99});
+    direct["nodes"][3]["params"] = json!({"name":"archer","expression":"archerInput"});
+    direct["nodes"][4]["params"] = json!({"name":"shield","expression":"shieldInput"});
+    direct["nodes"][6]["params"]["expression"] = json!("archer.number + shield.number");
+    let direct_job = job(core, direct, vec![])?;
+    let (outcome, direct_vars) = execute(core, &direct_job);
+    outcome?;
+    if direct_vars["archer"]["number"].as_f64() != Some(0.08)
+        || direct_vars["shield"]["number"].as_f64() != Some(0.05)
+        || (direct_vars["after"].as_f64().unwrap_or_default() - 0.13).abs() > 1e-10
+        || direct_vars["archer"] != direct_vars["result"]["A"]["archer"]
+    {
+        return Err(format!("汇合后直接读取或旧路径兼容失败: {direct_vars}"));
+    }
+    if !core
+        .store
+        .logs(&run.id)?
+        .iter()
+        .any(|log| s(log, "message").contains("同名冲突"))
+    {
+        return Err("同名分支结果未记录冲突提示".into());
+    }
     let logs = core.store.logs(&run.id)?;
     let start_b = logs
         .iter()
@@ -287,6 +312,6 @@ pub(super) fn run(core: &Core) -> Result<Value> {
         return Err("并行导入导出不一致".into());
     }
     Ok(
-        json!({"ok":true,"concurrentWaitMs":elapsed,"variableIsolation":true,"joinExactlyOnce":true,"pauseBarrier":true,"selectedBranchStep":true,"resume":true,"errorCancellation":true,"stopPropagation":true,"exclusiveInheritance":true,"invalidGraphsRejected":true,"zipRoundtrip":true,"boundedLoopResults":true,"globalStepBudget":true,"completedBranchesRetained":true}),
+        json!({"ok":true,"directVariableAccess":true,"nameConflictPreserved":true,"concurrentWaitMs":elapsed,"variableIsolation":true,"joinExactlyOnce":true,"pauseBarrier":true,"selectedBranchStep":true,"resume":true,"errorCancellation":true,"stopPropagation":true,"exclusiveInheritance":true,"invalidGraphsRejected":true,"zipRoundtrip":true,"boundedLoopResults":true,"globalStepBudget":true,"completedBranchesRetained":true}),
     )
 }

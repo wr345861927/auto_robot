@@ -67,7 +67,7 @@ class Graph:
         return self
     def match(self, id, label, *ids, output='match', timeout=5000):
         return self.node(id,'match',label,assetIds=['preset-'+x for x in ids],threshold=0.85,
-                         scales=[1],output=output,timeoutMinMs=timeout,timeoutMaxMs=timeout,pollIntervalMs=1000)
+                         scales=[1],output=output,timeoutMs=timeout,pollIntervalMs=1000)
     def click(self, id, label, target='match', consumable=False):
         return self.node(id,'click',label,target=target,consumable=consumable)
     def end(self, id='done', label='完成', failed=False):

@@ -5,6 +5,29 @@ use crate::{
 };
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+/// 解析动作前延迟范围；未填写时不启用，填写时必须是完整的非负整数毫秒范围。
+pub fn action_delay_range(p: &Value) -> Result<Option<(u64, u64)>> {
+    let is_empty =
+        |value: &Value| value.is_null() || value.as_str().is_some_and(|s| s.trim().is_empty());
+    if is_empty(&p["delayMinMs"]) && is_empty(&p["delayMaxMs"]) {
+        return Ok(None);
+    }
+    let minimum = p["delayMinMs"].as_f64();
+    let maximum = p["delayMaxMs"].as_f64();
+    if let (Some(minimum), Some(maximum)) = (minimum, maximum) {
+        if minimum.is_finite()
+            && maximum.is_finite()
+            && minimum.fract() == 0.0
+            && maximum.fract() == 0.0
+            && minimum >= 0.0
+            && minimum <= maximum
+            && maximum <= 3600000.0
+        {
+            return Ok(Some((minimum as u64, maximum as u64)));
+        }
+    }
+    Err("动作延迟须同时留空或填写完整的整数范围：0 ≤ 最小延迟 ≤ 最大延迟 ≤ 3600000 毫秒".into())
+}
 pub fn task_errors(
     task: &Value,
     tasks: &HashMap<String, Value>,
@@ -70,6 +93,11 @@ pub fn task_errors(
             errors.push(format!("未知节点类型: {kind}"));
         }
         let p = &node["params"];
+        if ["click", "longPress", "swipe"].contains(&kind) {
+            if let Err(error) = action_delay_range(p) {
+                errors.push(format!("{}: {error}", s(node, "label")));
+            }
+        }
         if ["loop", "subflow"].contains(&kind) {
             if !tasks.contains_key(s(p, "taskId")) {
                 errors.push(format!("{}: 子流程不存在", s(node, "label")));

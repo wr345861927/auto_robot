@@ -4,23 +4,33 @@ import type { NodeDefinition, TaskDefinition } from './types';
 export function parallelVariablePaths(task: TaskDefinition, saved: TaskDefinition[]): string[] {
   const tasks = new Map([...saved, task].map((item) => [item.id, item]));
   const paths = new Set<string>();
+  const aliases = new Map<string, Set<string>>();
   for (const start of task.nodes.filter((node) => node.type === 'parallel')) {
     paths.add(`${start.params.output}.error`);
     for (const branch of start.params.branches || []) {
       const prefix = `${start.params.output}.${branch.name}`;
+      const add = (name: string, suffix = '') => {
+        paths.add(`${prefix}.${name}${suffix}`);
+        const path = `${name}${suffix}`;
+        if (name !== start.params.output) {
+          const owners = aliases.get(path) || new Set<string>();
+          owners.add(`${start.id}:${branch.id}`);
+          aliases.set(path, owners);
+        }
+      };
       const seen = new Set<string>();
       const collect = (node: NodeDefinition) => {
         if (node.params.output && node.type !== 'parallel') {
           for (const field of ['found', 'text', 'number', 'score'])
-            paths.add(`${prefix}.${node.params.output}.${field}`);
+            add(node.params.output, `.${field}`);
         }
-        if (node.type === 'setVariable') paths.add(`${prefix}.${node.params.name}`);
-        if (node.type === 'loop') paths.add(`${prefix}.loopIndex`);
+        if (node.type === 'setVariable') add(node.params.name);
+        if (node.type === 'loop') add('loopIndex');
         if (['subflow', 'loop'].includes(node.type) && !seen.has(node.params.taskId)) {
           seen.add(node.params.taskId);
           const child = tasks.get(node.params.taskId);
           if (child) {
-            Object.keys(child.variables).forEach((name) => paths.add(`${prefix}.${name}`));
+            Object.keys(child.variables).forEach((name) => add(name));
             child.nodes.forEach(collect);
           }
         }
@@ -35,7 +45,10 @@ export function parallelVariablePaths(task: TaskDefinition, saved: TaskDefinitio
       task.nodes.filter((node) => ids.has(node.id)).forEach(collect);
     }
   }
-  return [...paths];
+  return [
+    ...[...aliases].filter(([, owners]) => owners.size === 1).map(([path]) => path),
+    ...paths,
+  ];
 }
 
 /** 收集并行区域内节点；配对汇合不包含在结果中。 */

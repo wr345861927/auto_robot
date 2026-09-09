@@ -25,22 +25,12 @@ const randomPoint = computed({
     params.value.randomPoint = value;
   },
 });
-const timeoutMin = computed({
-  get: () => params.value.timeoutMinMs ?? params.value.timeoutMs ?? 10000,
+const matchTimeout = computed({
+  get: () => params.value.timeoutMs ?? params.value.timeoutMaxMs ?? 10000,
   set: (value: number) => {
-    const maximum = timeoutMax.value;
-    params.value.timeoutMinMs = value;
-    params.value.timeoutMaxMs = Math.max(value, maximum);
-    delete params.value.timeoutMs;
-  },
-});
-const timeoutMax = computed({
-  get: () => params.value.timeoutMaxMs ?? params.value.timeoutMs ?? 10000,
-  set: (value: number) => {
-    const minimum = timeoutMin.value;
-    params.value.timeoutMaxMs = value;
-    params.value.timeoutMinMs = Math.min(value, minimum);
-    delete params.value.timeoutMs;
+    params.value.timeoutMs = value;
+    delete params.value.timeoutMinMs;
+    delete params.value.timeoutMaxMs;
   },
 });
 const variables = computed(() => [
@@ -128,26 +118,16 @@ const scales = computed({
           ><el-input v-model="scales" placeholder="0.9, 1, 1.1"
         /></el-form-item>
         <div class="form-two">
-          <el-form-item label="最小超时 / ms"
+          <el-form-item label="匹配超时 / ms"
             ><el-input-number
-              v-model="timeoutMin"
-              :min="0"
-              :max="300000"
-              :precision="0"
-              controls-position="right" /></el-form-item
-          ><el-form-item label="最大超时 / ms"
-            ><el-input-number
-              v-model="timeoutMax"
+              v-model="matchTimeout"
               :min="0"
               :max="300000"
               :precision="0"
               controls-position="right"
           /></el-form-item>
         </div>
-        <p class="helper">
-          每次匹配在首次截图识别前，从范围内随机取一次超时值并开始计时（单位：毫秒，1000 毫秒 = 1
-          秒）。上下限相同则为固定超时；本轮重试不会重新抽取。
-        </p>
+        <p class="helper">首次截图识别前开始计时，按固定超时值持续查找图片（1000 毫秒 = 1 秒）。</p>
         <p class="helper">
           找到图片立即继续，不必等满超时时间；未找到时，在每次识别完成后检查是否超时。截图、识别和轮询等待均计入耗时，实际结束时间可能超过设定值。
         </p>
@@ -204,6 +184,35 @@ const scales = computed({
           >从控件树选择</el-button
         ></template
       >
+      <template v-if="['click', 'longPress', 'swipe'].includes(node.type)">
+        <div class="form-two">
+          <el-form-item label="最小延迟 / ms">
+            <el-input-number
+              v-model="params.delayMinMs"
+              :min="0"
+              :max="3600000"
+              :precision="0"
+              placeholder="留空立即执行"
+              controls-position="right"
+            />
+          </el-form-item>
+          <el-form-item label="最大延迟 / ms">
+            <el-input-number
+              v-model="params.delayMaxMs"
+              :min="0"
+              :max="3600000"
+              :precision="0"
+              placeholder="留空立即执行"
+              controls-position="right"
+            />
+          </el-form-item>
+        </div>
+        <p class="helper">
+          两项均留空时立即执行；启用延迟须填写完整范围，最小值不能大于最大值。
+          每次动作开始前随机取一个整数毫秒值，等待结束后再截图或重新定位并执行动作。
+          上下限相同则固定等待，不改变长按或滑动本身的持续时长。
+        </p>
+      </template>
       <template v-if="['click', 'longPress'].includes(node.type)"
         ><el-form-item
           ><el-switch v-model="useCoords" active-text="使用固定坐标" inactive-text="识别目标"
@@ -316,7 +325,8 @@ const scales = computed({
         <p class="helper">
           全部分支完成后继续。名称仅含文字、数字、下划线，不以数字开头。结果示例：{{
             params.output
-          }}.分支A.ocr.number。各分支变量独立，汇合后才可读取。
+          }}.分支A.ocr.number。汇合成功后可直接读取
+          ocr.number；同名变量冲突时仅保留分支路径，并记录提示。
         </p>
       </template>
       <template v-if="node.type === 'join'"
