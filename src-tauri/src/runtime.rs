@@ -589,6 +589,19 @@ impl Context<'_> {
         }
         Ok(())
     }
+    fn node_interval(&self, task: &Value) -> Result<()> {
+        let duration =
+            Duration::from_millis(n(task, "nodeIntervalMs", 0.0).clamp(0.0, 300000.0) as u64);
+        let started = Instant::now();
+        // 仅等待当前执行线程，不额外获取设备租约或视频流锁；暂停交由下一节点的 gate 处理，避免重放已完成节点。
+        while started.elapsed() < duration {
+            self.check()?;
+            thread::sleep(
+                duration.saturating_sub(started.elapsed()).min(Duration::from_millis(30)),
+            );
+        }
+        Ok(())
+    }
     fn detect(&mut self, kind: &str, p: &Value, fresh: bool) -> Result<Value> {
         if kind == "locate" {
             self.timed("控件定位前取屏", |context| context.screen(fresh))?;
@@ -745,7 +758,10 @@ impl Context<'_> {
                     continue;
                 }
                 // 截图失败时沿用并行错误出口，不启动分支消费旧画面。
-                let result = preparation.and_then(|_| self.parallel(&task, &node, depth, handled));
+                let result = preparation.and_then(|_| {
+                    self.node_interval(&task)?;
+                    self.parallel(&task, &node, depth, handled)
+                });
                 if let Err(error) = result {
                     self.check()?;
                     if !handled {
@@ -884,6 +900,9 @@ impl Context<'_> {
                 })
                 .map(|e| s(e, "target").to_string())
                 .unwrap_or_default();
+            if !current.is_empty() {
+                self.node_interval(&task)?;
+            }
         }
         Ok(())
     }

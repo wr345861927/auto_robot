@@ -222,6 +222,11 @@ pub fn task_errors(
         }
     }
     errors.extend(parallel_errors(task, tasks));
+    if let Some(interval) = task.get("nodeIntervalMs") {
+        if !interval.as_u64().is_some_and(|value| value <= 300000) {
+            errors.push("节点执行间隔必须为 0–300000 毫秒的整数".into());
+        }
+    }
     let limits = &task["limits"];
     if n(limits, "maxSteps", 0.0) <= 0.0
         || n(limits, "maxSteps", 0.0) > 1_000_000.0

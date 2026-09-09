@@ -51,6 +51,8 @@ export interface TaskDefinition {
   nodes: NodeDefinition[];
   edges: EdgeDefinition[];
   variables: Record<string, any>;
+  /** 节点完成后进入下一节点前的等待毫秒数，省略时为 0。 */
+  nodeIntervalMs?: number;
   limits: { maxDurationSecs: number; maxSteps: number; maxConsumables: number };
   calibration?: Calibration;
   updatedAt: string;
@@ -416,6 +418,7 @@ export function newTask(): TaskDefinition {
     edges: [],
     variables: {},
     limits: { maxDurationSecs: 1800, maxSteps: 10000, maxConsumables: 0 },
+    nodeIntervalMs: 0,
     updatedAt: new Date().toISOString(),
   };
 }

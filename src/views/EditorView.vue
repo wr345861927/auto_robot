@@ -900,6 +900,17 @@ onUnmounted(() => {
             ><el-input-number v-model="draft.limits.maxSteps" :min="1" :max="1000000"
           /></el-form-item>
         </div>
+        <el-form-item label="节点执行间隔 / 毫秒">
+          <el-input-number
+            :model-value="draft.nodeIntervalMs ?? 0"
+            :min="0"
+            :max="300000"
+            :precision="0"
+            :step="100"
+            @update:model-value="draft.nodeIntervalMs = $event ?? 0"
+          />
+          <p class="helper">节点完成后等待指定时间再进入下一节点；0 表示不等待。等待计入运行时长，不暂停视频流。子流程使用自身设置，并行分支分别等待。</p>
+        </el-form-item>
         <el-form-item label="最多消耗道具次数"
           ><el-input-number v-model="draft.limits.maxConsumables" :min="0" :max="100000" />
           <p class="helper">默认 0，阻止标记为消耗道具的操作。</p></el-form-item
