@@ -120,7 +120,7 @@ pub fn spawn(core: &Arc<Core>) {
                     .num_seconds();
                 let busy = core.store.list("run").unwrap_or_default().iter().any(|r| {
                     s(r, "scheduleId") == s(&schedule, "id")
-                        && ["queued", "running", "paused"].contains(&s(r, "status"))
+                        && ["queued", "running", "pausing", "paused"].contains(&s(r, "status"))
                 });
                 if gap < Duration::from_secs(10) && late <= 10 && !busy {
                     let result = runtime::start(

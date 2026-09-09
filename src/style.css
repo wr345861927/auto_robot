@@ -2333,3 +2333,29 @@ pre {
   max-width: 100%;
   margin-bottom: 14px;
 }
+
+.run-status.pausing,
+.run-status.waitingDevice {
+  color: #986120;
+  background: #fcf1df;
+}
+.branch-summary {
+  margin: 16px 0;
+  padding: 10px 14px;
+  background: #f5f7fb;
+  border-radius: 8px;
+}
+.branch-summary small {
+  color: #738099;
+  overflow-wrap: anywhere;
+}
+
+.node-activity {
+  height: 20px;
+  line-height: 20px;
+  font-size: 10px;
+  color: #7d899d;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

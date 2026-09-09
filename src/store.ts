@@ -59,7 +59,7 @@ export const useAppStore = defineStore('app', () => {
   });
   const connected = computed(() => devices.value.filter((d) => d.state === 'device'));
   const running = computed(() =>
-    runs.value.filter((r) => ['running', 'paused', 'queued'].includes(r.status)),
+    runs.value.filter((r) => ['running', 'pausing', 'paused', 'queued'].includes(r.status)),
   );
   let timer: ReturnType<typeof setInterval> | undefined;
   const listeners: UnlistenFn[] = [];

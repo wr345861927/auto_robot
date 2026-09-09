@@ -60,7 +60,7 @@ impl Core {
             core.seed()?;
         }
         for mut run in core.store.list("run")? {
-            if ["queued", "running", "paused"].contains(&s(&run, "status")) {
+            if ["queued", "running", "pausing", "paused"].contains(&s(&run, "status")) {
                 run["status"] = json!("interrupted");
                 run["finishedAt"] = json!(util::now());
                 run["error"] = json!("应用退出或中断，需手动重新启动");
@@ -310,6 +310,21 @@ impl Core {
                 !s(&result, "text").trim().is_empty()
                     && confidence >= n(params, "minConfidence", 0.6)
             );
+            result["usedDefault"] = json!(false);
+            let default_value = s(params, "defaultValue");
+            if !default_value.trim().is_empty()
+                && (!b(&result, "found") || (b(params, "numeric") && !b(&result, "numericValid")))
+            {
+                let default_number = util::parse_number(default_value);
+                if b(params, "numeric") && default_number.is_null() {
+                    return Err("OCR 默认值必须是有效的单一数字".into());
+                }
+                result["text"] = json!(default_value);
+                result["number"] = default_number;
+                result["numericValid"] = json!(!result["number"].is_null());
+                result["found"] = json!(true);
+                result["usedDefault"] = json!(true);
+            }
         }
         if kind == "match" && b(&result, "found") && assets.is_none() {
             let id = s(&result, "assetId");
@@ -335,7 +350,7 @@ impl Core {
                 continue;
             }
             let status = s(&run, "status");
-            if status == "running" {
+            if ["running", "pausing"].contains(&status) {
                 return Err("请先暂停此设备正在运行的任务".into());
             }
             if status == "paused" {
@@ -352,6 +367,7 @@ impl Core {
                         return Err("任务正在恢复或单步执行，请等待再次暂停".into());
                     }
                     control.refresh.store(true, Ordering::SeqCst);
+                    control.shared.revision.fetch_add(1, Ordering::SeqCst);
                 }
             }
         }
@@ -375,7 +391,7 @@ impl Core {
         let days = n(&self.settings(), "retentionDays", 7.0).clamp(1.0, 365.0) as i64;
         let cutoff = chrono::Utc::now() - chrono::Duration::days(days);
         for run in self.store.list("run")? {
-            if ["queued", "running", "paused"].contains(&s(&run, "status")) {
+            if ["queued", "running", "pausing", "paused"].contains(&s(&run, "status")) {
                 continue;
             }
             if chrono::DateTime::parse_from_rfc3339(s(&run, "startedAt")).is_ok_and(|d| d < cutoff)

@@ -1,7 +1,7 @@
 use crate::{
     core::Core,
     expression,
-    util::{arr, n, s, Result},
+    util::{arr, b, n, parse_number, s, Result},
 };
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -62,6 +62,8 @@ pub fn task_errors(
             "loop",
             "subflow",
             "end",
+            "parallel",
+            "join",
         ]
         .contains(&kind)
         {
@@ -75,6 +77,16 @@ pub fn task_errors(
             if kind == "loop" && n(p, "count", 0.0) <= 0.0 && n(p, "durationSecs", 0.0) <= 0.0 {
                 errors.push(format!("{}: 循环必须限制次数或时长", s(node, "label")));
             }
+        }
+        if kind == "ocr"
+            && b(p, "numeric")
+            && !s(p, "defaultValue").trim().is_empty()
+            && parse_number(s(p, "defaultValue")).is_null()
+        {
+            errors.push(format!(
+                "{}: OCR 默认值必须是有效的单一数字",
+                s(node, "label")
+            ));
         }
         if kind == "match" {
             if !p["assetIds"].is_array() {
@@ -122,7 +134,14 @@ pub fn task_errors(
         } else {
             s(edge, "sourceHandle")
         };
-        if !["success", "notFound", "true", "false", "error"].contains(&handle) {
+        let branch_handle = nodes.iter().any(|node| {
+            s(node, "type") == "parallel"
+                && s(node, "id") == s(edge, "source")
+                && arr(&node["params"], "branches")
+                    .iter()
+                    .any(|branch| s(branch, "id") == handle)
+        });
+        if !branch_handle && !["success", "notFound", "true", "false", "error"].contains(&handle) {
             errors.push(format!("未知出口: {handle}"));
         }
         if let Some(source) = nodes.iter().find(|node| s(node, "id") == s(edge, "source")) {
@@ -132,7 +151,7 @@ pub fn task_errors(
                 "end" => &[],
                 _ => &["success", "error"],
             };
-            if !allowed.contains(&handle) {
+            if !branch_handle && (s(source, "type") == "parallel" || !allowed.contains(&handle)) {
                 errors.push(format!(
                     "{}: 此类型节点没有 {handle} 出口",
                     s(source, "label")
@@ -171,6 +190,7 @@ pub fn task_errors(
             break;
         }
     }
+    errors.extend(parallel_errors(task, tasks));
     let limits = &task["limits"];
     if n(limits, "maxSteps", 0.0) <= 0.0
         || n(limits, "maxSteps", 0.0) > 1_000_000.0
@@ -224,4 +244,178 @@ pub fn closure(task_id: &str, tasks: &HashMap<String, Value>) -> Result<Vec<Stri
     let mut done = HashSet::new();
     visit(task_id, tasks, &mut HashSet::new(), &mut done)?;
     Ok(done.into_iter().collect())
+}
+
+/// Validate structured fork/join regions, including calls hidden in subflows.
+pub fn parallel_errors(task: &Value, tasks: &HashMap<String, Value>) -> Vec<String> {
+    fn identifier(value: &str) -> bool {
+        let mut chars = value.chars();
+        chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
+            && chars.all(|c| c.is_alphanumeric() || c == '_')
+    }
+    fn calls_parallel(
+        id: &str,
+        tasks: &HashMap<String, Value>,
+        seen: &mut HashSet<String>,
+    ) -> bool {
+        if !seen.insert(id.into()) {
+            return false;
+        }
+        tasks.get(id).is_some_and(|task| {
+            arr(task, "nodes").iter().any(|node| {
+                s(node, "type") == "parallel"
+                    || ["loop", "subflow"].contains(&s(node, "type"))
+                        && calls_parallel(s(&node["params"], "taskId"), tasks, seen)
+            })
+        })
+    }
+    fn walk(
+        id: &str,
+        join: &str,
+        nodes: &HashMap<String, Value>,
+        edges: &[Value],
+        region: &mut HashSet<String>,
+        errors: &mut Vec<String>,
+    ) {
+        if id == join || !region.insert(id.into()) {
+            return;
+        }
+        let Some(node) = nodes.get(id) else {
+            errors.push("并行分支引用不存在的节点".into());
+            return;
+        };
+        if ["parallel", "join", "end"].contains(&s(node, "type")) {
+            errors.push("并行分支不能包含嵌套并行、其他汇合或结束节点".into());
+            return;
+        }
+        let outgoing: Vec<_> = edges.iter().filter(|e| s(e, "source") == id).collect();
+        let required: &[&str] = if s(node, "type") == "condition" {
+            &["true", "false"]
+        } else {
+            &["success"]
+        };
+        for handle in required {
+            if !outgoing.iter().any(|e| {
+                s(e, "sourceHandle") == *handle
+                    || s(e, "sourceHandle").is_empty() && *handle == "success"
+            }) {
+                errors.push(format!(
+                    "{}: 并行分支的 {handle} 路径必须连接到汇合",
+                    s(node, "label")
+                ));
+            }
+        }
+        for edge in outgoing {
+            walk(s(edge, "target"), join, nodes, edges, region, errors);
+        }
+    }
+    let nodes: HashMap<String, Value> = arr(task, "nodes")
+        .into_iter()
+        .map(|n| (s(&n, "id").into(), n))
+        .collect();
+    let edges = arr(task, "edges");
+    let mut errors = Vec::new();
+    let mut joins = HashSet::new();
+    let mut all_regions = HashSet::new();
+    for node in nodes.values() {
+        if s(node, "type") == "subflow"
+            && b(&node["params"], "exclusive")
+            && calls_parallel(s(&node["params"], "taskId"), tasks, &mut HashSet::new())
+        {
+            errors.push("独占子流程及其引用不能包含并行节点".into());
+        }
+        if s(node, "type") != "parallel" {
+            continue;
+        }
+        let id = s(node, "id");
+        let p = &node["params"];
+        let join = s(p, "joinId");
+        if !nodes
+            .get(join)
+            .is_some_and(|j| s(j, "type") == "join" && s(&j["params"], "parallelId") == id)
+            || !joins.insert(join.to_string())
+        {
+            errors.push("并行开始与汇合必须一一配对".into());
+        }
+        let branches = arr(p, "branches");
+        if !(2..=4).contains(&branches.len()) {
+            errors.push("并行执行需要 2–4 条分支".into());
+        }
+        if !identifier(s(p, "output")) {
+            errors.push("并行结果变量须以文字或下划线开头，仅含文字、数字、下划线".into());
+        }
+        let mut ids = HashSet::new();
+        let mut names = HashSet::new();
+        let mut regions = Vec::new();
+        for branch in branches {
+            let branch_id = s(&branch, "id");
+            let name = s(&branch, "name");
+            if branch_id.is_empty() || branch_id == "main" || !ids.insert(branch_id.to_string()) {
+                errors.push("分支 ID 为空、重复或使用保留名称".into());
+            }
+            if !identifier(name) || name == "error" || !names.insert(name.to_string()) {
+                errors.push(
+                    "分支名称须唯一，仅含文字、数字、下划线，不能以数字开头或使用 error".into(),
+                );
+            }
+            let outgoing: Vec<_> = edges
+                .iter()
+                .filter(|e| s(e, "source") == id && s(e, "sourceHandle") == branch_id)
+                .collect();
+            if outgoing.len() != 1 {
+                errors.push(format!("分支 {name} 必须连接一个入口"));
+            }
+            let mut region = HashSet::new();
+            for edge in outgoing {
+                walk(
+                    s(edge, "target"),
+                    join,
+                    &nodes,
+                    &edges,
+                    &mut region,
+                    &mut errors,
+                );
+            }
+            for member in &region {
+                if !all_regions.insert(member.clone()) {
+                    errors.push("并行分支不能交叉、共享节点或嵌套".into());
+                }
+                if let Some(n) = nodes.get(member) {
+                    if ["loop", "subflow"].contains(&s(n, "type"))
+                        && calls_parallel(s(&n["params"], "taskId"), tasks, &mut HashSet::new())
+                    {
+                        errors.push("并行分支引用的子流程不能包含并行节点".into());
+                    }
+                }
+                if task["entryNodeId"] == *member {
+                    errors.push("任务入口不能位于并行分支内部".into());
+                }
+                for edge in edges.iter().filter(|e| s(e, "target") == member) {
+                    if !region.contains(s(edge, "source"))
+                        && !(s(edge, "source") == id && s(edge, "sourceHandle") == branch_id)
+                    {
+                        errors.push("禁止从外部或其他分支连入并行分支".into());
+                    }
+                }
+            }
+            regions.extend(region);
+        }
+        for edge in edges.iter().filter(|e| s(e, "target") == join) {
+            if s(edge, "source") != id && !regions.iter().any(|member| member == s(edge, "source"))
+            {
+                errors.push("汇合节点不能接收并行区域外部的连线".into());
+            }
+        }
+    }
+    for node in nodes.values().filter(|n| s(n, "type") == "join") {
+        if !joins.contains(s(node, "id")) {
+            errors.push("汇合节点缺少对应的并行开始".into());
+        }
+        if task["entryNodeId"] == node["id"] {
+            errors.push("汇合节点不能作为任务入口".into());
+        }
+    }
+    errors.sort();
+    errors.dedup();
+    errors
 }

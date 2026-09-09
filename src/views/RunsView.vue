@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useAppStore, ipc, attempt } from '../store';
 import { dateText, statusNames, activeStatus } from '../types';
 import type { RunRecord, LogEntry } from '../types';
@@ -9,7 +9,16 @@ const app = useAppStore(),
   selected = ref<RunRecord>(),
   logs = ref<LogEntry[]>([]),
   drawer = ref(false),
-  busy = ref(false);
+  busy = ref(false),
+  branchFilter = ref('');
+watch(
+  () => app.runs,
+  () => {
+    if (selected.value)
+      selected.value = app.runs.find((r) => r.id === selected.value?.id) || selected.value;
+  },
+  { deep: true },
+);
 const filtered = computed(() =>
   app.runs.filter((r) => filter.value === 'all' || r.status === filter.value),
 );
@@ -21,16 +30,27 @@ async function refresh() {
 }
 async function detail(run: RunRecord) {
   selected.value = run;
+  branchFilter.value = '';
   drawer.value = true;
   logs.value = (await attempt(() => ipc<LogEntry[]>('get_run_logs', { runId: run.id }))) || [];
 }
 async function control(run: RunRecord, action: string) {
   await attempt(() => ipc('control_run', { runId: run.id, action }));
 }
-const liveLogs = computed(() => {
+const allRunLogs = computed(() => {
   const combined = [...logs.value, ...app.logs.filter((l) => l.runId === selected.value?.id)];
   return [...new Map(combined.map((l) => [l.id, l])).values()];
 });
+const liveLogs = computed(() =>
+  allRunLogs.value.filter((l) => !branchFilter.value || l.data?.branchId === branchFilter.value),
+);
+const logBranches = computed(() => [
+  ...new Map(
+    allRunLogs.value
+      .filter((l) => l.data?.branchId)
+      .map((l) => [l.data.branchId, { id: l.data.branchId, name: l.data.branchName || '主流程' }]),
+  ).values(),
+]);
 </script>
 <template>
   <div class="page-heading">
@@ -50,6 +70,7 @@ const liveLogs = computed(() => {
           { id: 'all', name: '全部记录' },
           { id: 'running', name: '运行中' },
           { id: 'paused', name: '已暂停' },
+          { id: 'pausing', name: '暂停中' },
           { id: 'completed', name: '已完成' },
           { id: 'failed', name: '失败' },
         ]"
@@ -96,6 +117,7 @@ const liveLogs = computed(() => {
               v-if="activeStatus(row.status)"
               link
               type="primary"
+              :disabled="row.status === 'pausing'"
               @click="control(row, row.status === 'paused' ? 'resume' : 'pause')"
               >{{ row.status === 'paused' ? '继续' : '暂停' }}</el-button
             ><el-button
@@ -133,6 +155,25 @@ const liveLogs = computed(() => {
         :closable="false"
         style="margin: 16px 0"
       />
+      <div v-if="selected.activities?.length" class="branch-summary">
+        <p v-for="branch in selected.activities" :key="branch.id">
+          {{ branch.name || '主流程' }} · {{ statusNames[branch.status] || branch.status }}
+          <small>{{ branch.nodeId }}</small>
+        </p>
+      </div>
+      <el-select
+        v-model="branchFilter"
+        clearable
+        placeholder="全部分支日志"
+        style="width: 100%; margin: 16px 0"
+      >
+        <el-option
+          v-for="branch in logBranches"
+          :key="branch.id"
+          :value="branch.id"
+          :label="branch.name || '主流程'"
+        />
+      </el-select>
       <div class="panel-title">
         <h3>节点日志</h3>
         <el-button link @click="detail(selected)">刷新</el-button>
@@ -143,7 +184,10 @@ const liveLogs = computed(() => {
             <time>{{ dateText(log.at) }}</time
             ><span>{{ log.level }}</span>
           </div>
-          <p>{{ log.message }}</p>
+          <p>
+            <strong v-if="log.data?.branchName">[{{ log.data.branchName }}] </strong
+            >{{ log.message }}
+          </p>
           <small v-if="log.nodeId">节点：{{ log.nodeId }}</small>
           <pre v-if="log.data">{{ JSON.stringify(log.data, null, 2) }}</pre>
         </div>

@@ -4,6 +4,7 @@ mod commands;
 mod core;
 mod diagnostics;
 mod expression;
+mod parallel;
 mod runtime;
 mod schedule;
 mod storage;
@@ -98,6 +99,29 @@ fn self_check() -> util::Result<serde_json::Value> {
 }
 pub fn run() {
     let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|arg| arg == "--parallel-check") {
+        let result = (|| -> util::Result<serde_json::Value> {
+            let base = std::env::var_os("AUTO_ROBOT_DATA_DIR")
+                .map(PathBuf::from)
+                .ok_or("并行诊断需要 AUTO_ROBOT_DATA_DIR 指定独立目录")?;
+            let data = base.join(format!("parallel-check-{}", util::id()));
+            let resource = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../resources");
+            let core = core::Core::open(data, resource)?;
+            let report = runtime::check_parallel(&core);
+            core.shutdown();
+            report
+        })();
+        let report = result.unwrap_or_else(|error| json!({"ok":false,"error":error}));
+        if let Some(path) = args
+            .iter()
+            .position(|a| a == "--report")
+            .and_then(|i| args.get(i + 1))
+        {
+            let _ = util::write_json(&PathBuf::from(path), &report);
+        }
+        println!("{report}");
+        std::process::exit(if report["ok"] == true { 0 } else { 1 });
+    }
     if args.iter().any(|arg| arg == "--ipc-check") && !diagnostics::enabled() {
         eprintln!("--ipc-check 需要 AUTO_ROBOT_DATA_DIR 指定独立诊断目录");
         std::process::exit(1);

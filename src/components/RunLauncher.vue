@@ -34,7 +34,7 @@ async function start() {
   ><el-dialog v-model="visible" title="运行任务" width="450" append-to-body
     ><div class="dialog-task">
       <strong>{{ task.name }}</strong>
-      <p>同一设备串行执行，不同设备可同时运行。</p>
+      <p>同一设备的任务依次执行；任务内可使用并行分支，不同设备可同时运行。</p>
     </div>
     <el-form label-position="top"
       ><el-form-item label="目标设备"

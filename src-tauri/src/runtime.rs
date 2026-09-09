@@ -5,6 +5,11 @@ use crate::{
     validation,
 };
 use serde_json::{json, Value};
+#[path = "parallel_check.rs"]
+mod parallel_check;
+pub fn check_parallel(core: &Core) -> Result<Value> {
+    parallel_check::run(core)
+}
 use std::{
     collections::{HashMap, HashSet},
     fs,
@@ -21,6 +26,7 @@ pub struct Control {
     pub paused: AtomicBool,
     pub permits: AtomicUsize,
     pub refresh: AtomicBool,
+    pub shared: Arc<crate::parallel::Shared>,
 }
 impl Control {
     fn new(step: bool) -> Self {
@@ -30,6 +36,7 @@ impl Control {
             paused: AtomicBool::new(step),
             permits: AtomicUsize::new(if step { 1 } else { 0 }),
             refresh: AtomicBool::new(false),
+            shared: Arc::new(crate::parallel::Shared::default()),
         }
     }
 }
@@ -220,9 +227,14 @@ fn device_loop(core: Arc<Core>, serial: String) {
             job: &job,
             variables: root["variables"].clone(),
             locators: HashMap::new(),
+            writes: HashSet::new(),
             started: Instant::now(),
-            steps: 0,
-            consumables: 0,
+            key: "main".into(),
+            branch_name: String::new(),
+            task_id: job.task_id.clone(),
+            node_id: String::new(),
+            revision: 0,
+            group: None,
             root,
             frame: None,
             action_sent: false,
@@ -252,16 +264,17 @@ fn device_loop(core: Arc<Core>, serial: String) {
                 Err(error) => ("failed", json!(error)),
             }
         };
+        let _ = job.control.shared.finish(&core, &job.id, status);
         let _ = core.update_run(
             &job.id,
-            json!({"status":status,"error":error,"finishedAt":util::now(),"steps":context.steps}),
+            json!({"status":status,"error":error,"finishedAt":util::now(),"steps":job.control.shared.steps.load(Ordering::SeqCst),"currentNodeIds":[],"currentNodeId":Value::Null}),
         );
         core.log(
             &job.id,
             if status == "failed" { "error" } else { "info" },
             None,
             &format!("运行结束: {status}"),
-            json!({"variables":context.variables,"consumables":context.consumables}),
+            json!({"variables":context.variables,"consumables":job.control.shared.consumables.load(Ordering::SeqCst)}),
         );
         core.controls.lock().unwrap().remove(&job.id);
     }
@@ -274,20 +287,38 @@ pub fn control(core: &Core, id: &str, action: &str) -> Result<()> {
         .get(id)
         .cloned()
         .ok_or("运行已结束")?;
+    let (action, branch) = action.split_once(':').unwrap_or((action, ""));
+    if action == "step" {
+        if s(&core.store.get("run", id)?, "status") != "paused" {
+            return Err("请等待任务完全暂停后再单步".into());
+        }
+        ctrl.shared
+            .check_step(if branch.is_empty() { "main" } else { branch })?;
+        if !branch.is_empty() && !ctrl.shared.has_branch(branch) {
+            return Err("请选择已暂停的分支".into());
+        }
+        *ctrl.shared.target.lock().map_err(|e| e.to_string())? = if branch.is_empty() {
+            "main".into()
+        } else {
+            branch.into()
+        };
+    }
     match action {
         "pause" => {
             ctrl.paused.store(true, Ordering::SeqCst);
             ctrl.permits.store(0, Ordering::SeqCst);
             ctrl.refresh.store(true, Ordering::SeqCst);
+            ctrl.shared.revision.fetch_add(1, Ordering::SeqCst);
         }
         "resume" => {
             ctrl.refresh.store(true, Ordering::SeqCst);
+            ctrl.shared.revision.fetch_add(1, Ordering::SeqCst);
             ctrl.paused.store(false, Ordering::SeqCst);
         }
         "step" => {
             ctrl.refresh.store(true, Ordering::SeqCst);
             ctrl.paused.store(true, Ordering::SeqCst);
-            ctrl.permits.fetch_add(1, Ordering::SeqCst);
+            ctrl.permits.store(1, Ordering::SeqCst);
         }
         "stop" => {
             ctrl.stop.store(true, Ordering::SeqCst);
@@ -305,19 +336,89 @@ struct Context<'a> {
     root: Value,
     variables: Value,
     locators: HashMap<String, (String, Value)>,
+    writes: HashSet<String>,
     started: Instant,
-    steps: u64,
-    consumables: u64,
+    key: String,
+    branch_name: String,
+    task_id: String,
+    node_id: String,
+    revision: u64,
+    group: Option<Arc<Group>>,
     frame: Option<Value>,
     action_sent: bool,
 }
+struct Group {
+    cancelled: AtomicBool,
+    handle_error: bool,
+}
 impl Context<'_> {
+    fn activity(&self, status: &str) -> Result<()> {
+        self.job.control.shared.activity(self.core, &self.job.id, &self.key,
+            json!({"name":self.branch_name,"taskId":self.task_id,"nodeId":self.node_id,"status":status}),
+            self.job.control.paused.load(Ordering::SeqCst))
+    }
+    fn interrupted(&self) -> bool {
+        self.revision != self.job.control.shared.revision.load(Ordering::SeqCst)
+    }
+    fn io_cancelled(&self) -> bool {
+        self.stopped() || self.interrupted()
+    }
+    fn lease(&self) -> Result<crate::parallel::DeviceLease> {
+        let mut announced = false;
+        loop {
+            self.check()?;
+            if self.interrupted() {
+                return Err("操作已暂停".into());
+            }
+            if let Some(lease) = self.job.control.shared.lease(&self.key)? {
+                self.activity("running")?;
+                return Ok(lease);
+            }
+            if !announced {
+                self.activity("waitingDevice")?;
+                announced = true;
+            }
+            thread::sleep(Duration::from_millis(30));
+        }
+    }
+    fn log(&self, level: &str, node: Option<&str>, message: &str, mut data: Value) {
+        if !data.is_object() {
+            data = json!({});
+        }
+        data["branchId"] = json!(self.key);
+        data["branchName"] = json!(self.branch_name);
+        data["taskId"] = json!(self.task_id);
+        self.core.log(&self.job.id, level, node, message, data);
+    }
+
     fn stopped(&self) -> bool {
         self.job.control.stop.load(Ordering::SeqCst)
             || self.job.control.disconnected.load(Ordering::SeqCst)
             || self.core.exiting.load(Ordering::SeqCst)
+            || self
+                .group
+                .as_ref()
+                .is_some_and(|g| g.cancelled.load(Ordering::SeqCst))
+            || self
+                .job
+                .control
+                .shared
+                .fatal
+                .lock()
+                .map_or(true, |e| e.is_some())
     }
     fn check(&self) -> Result<()> {
+        if let Some(error) = self
+            .job
+            .control
+            .shared
+            .fatal
+            .lock()
+            .map_err(|e| e.to_string())?
+            .as_ref()
+        {
+            return Err(error.clone());
+        }
         if self.job.control.disconnected.load(Ordering::SeqCst) {
             return Err("device offline: 设备连接已断开，任务终止；重连后请手动重新启动".into());
         }
@@ -326,17 +427,39 @@ impl Context<'_> {
         }
         if self.started.elapsed().as_secs_f64() > n(&self.root["limits"], "maxDurationSecs", 1800.0)
         {
+            *self
+                .job
+                .control
+                .shared
+                .fatal
+                .lock()
+                .map_err(|e| e.to_string())? = Some("已达到任务最大运行时长".into());
             return Err("已达到任务最大运行时长".into());
         }
-        if self.steps > n(&self.root["limits"], "maxSteps", 10000.0) as u64 {
+        if self.job.control.shared.steps.load(Ordering::SeqCst)
+            > n(&self.root["limits"], "maxSteps", 10000.0) as u64
+        {
+            *self
+                .job
+                .control
+                .shared
+                .fatal
+                .lock()
+                .map_err(|e| e.to_string())? = Some("已达到任务最大步数".into());
             return Err("已达到任务最大步数".into());
         }
         Ok(())
     }
     fn gate(&mut self, breakpoint: bool, node: &str) -> Result<()> {
+        self.node_id = node.into();
         if breakpoint {
             self.job.control.paused.store(true, Ordering::SeqCst);
             self.job.control.permits.store(0, Ordering::SeqCst);
+            self.job
+                .control
+                .shared
+                .revision
+                .fetch_add(1, Ordering::SeqCst);
         }
         let mut announced = false;
         loop {
@@ -344,34 +467,42 @@ impl Context<'_> {
             if !self.job.control.paused.load(Ordering::SeqCst) {
                 break;
             }
-            let permits = self.job.control.permits.load(Ordering::SeqCst);
-            if permits > 0 {
-                self.job.control.permits.fetch_sub(1, Ordering::SeqCst);
+            let target = self
+                .job
+                .control
+                .shared
+                .target
+                .lock()
+                .map_err(|e| e.to_string())?;
+            let selected = target.is_empty() && self.key == "main" || *target == self.key;
+            if selected
+                && self
+                    .job
+                    .control
+                    .permits
+                    .compare_exchange(1, 0, Ordering::SeqCst, Ordering::SeqCst)
+                    .is_ok()
+            {
                 break;
             }
+            drop(target);
             if !announced {
-                self.core.update_run(
-                    &self.job.id,
-                    json!({"status":"paused","currentNodeId":node}),
-                )?;
+                self.activity("paused")?;
                 announced = true;
             }
-            thread::sleep(Duration::from_millis(50));
+            thread::sleep(Duration::from_millis(30));
         }
-        let refresh = self.job.control.refresh.swap(false, Ordering::SeqCst);
-        if announced || refresh {
-            self.frame = None;
-            self.capture()?;
-        }
-        self.core.update_run(
-            &self.job.id,
-            json!({"status":"running","currentNodeId":node,"steps":self.steps}),
-        )?;
+        self.revision = self.job.control.shared.revision.load(Ordering::SeqCst);
+        self.frame = None;
+        self.activity("running")?;
         Ok(())
     }
     fn capture(&mut self) -> Result<Value> {
         self.check()?;
-        let frame = self.core.capture(&self.job.serial, || self.stopped())?;
+        let _lease = self.lease()?;
+        let frame = self
+            .core
+            .capture(&self.job.serial, || self.io_cancelled())?;
         self.frame = Some(frame.clone());
         if let Some(calibration) = self.root.get("calibration") {
             if !calibration.is_null()
@@ -390,9 +521,7 @@ impl Context<'_> {
         let start = Instant::now();
         while start.elapsed() < Duration::from_millis(millis) {
             self.check()?;
-            if self.job.control.paused.load(Ordering::SeqCst)
-                && self.job.control.refresh.load(Ordering::SeqCst)
-            {
+            if self.interrupted() {
                 return Err("等待期间收到暂停请求".into());
             }
             thread::sleep(Duration::from_millis(30));
@@ -402,6 +531,7 @@ impl Context<'_> {
     fn detect(&mut self, kind: &str, p: &Value) -> Result<Value> {
         if kind == "locate" {
             self.capture()?;
+            let _lease = self.lease()?;
             let io = self.core.io_lock(&self.job.serial)?;
             let _guard = io.lock().map_err(|e| e.to_string())?;
             let nodes = self.core.adb().ui(&self.job.serial)?;
@@ -472,9 +602,11 @@ impl Context<'_> {
             }
             let result = self
                 .core
-                .inspect(&frame, kind, p, Some(&self.job.assets), || self.stopped())?;
+                .inspect(&frame, kind, p, Some(&self.job.assets), || {
+                    self.io_cancelled()
+                })?;
             self.check()?;
-            if self.job.control.refresh.load(Ordering::SeqCst) {
+            if self.interrupted() {
                 return Err("识别期间收到暂停或恢复请求，请重新识别".into());
             }
             if kind != "match"
@@ -487,6 +619,16 @@ impl Context<'_> {
         }
     }
     fn execute(&mut self, task_id: &str, depth: usize) -> Result<()> {
+        self.execute_path(task_id, depth, None, "")
+    }
+    fn execute_path(
+        &mut self,
+        task_id: &str,
+        depth: usize,
+        entry: Option<&str>,
+        stop: &str,
+    ) -> Result<()> {
+        self.task_id = task_id.into();
         if depth > 32 {
             return Err("子流程嵌套过深".into());
         }
@@ -500,6 +642,7 @@ impl Context<'_> {
             for (key, value) in defaults {
                 if self.variables.get(key).is_none() {
                     self.variables[key] = value.clone();
+                    self.writes.insert(key.clone());
                 }
             }
         }
@@ -508,14 +651,19 @@ impl Context<'_> {
             .map(|node| (s(&node, "id").to_string(), node))
             .collect();
         let edges = arr(&task, "edges");
-        let mut current = s(&task, "entryNodeId").to_string();
-        while !current.is_empty() {
+        let mut current = entry.unwrap_or(s(&task, "entryNodeId")).to_string();
+        let mut entered = false;
+        let mut join_error = None;
+        while !current.is_empty() && current != stop {
+            self.task_id = task_id.into();
             let node = nodes.get(&current).ok_or("找不到当前节点")?.clone();
-            self.gate(b(&node, "breakpoint"), &current)?;
-            self.steps += 1;
+            if !entered {
+                self.gate(b(&node, "breakpoint"), &current)?;
+            }
+            entered = false;
+            self.job.control.shared.steps.fetch_add(1, Ordering::SeqCst);
             self.check()?;
-            self.core.log(
-                &self.job.id,
+            self.log(
                 "info",
                 Some(&current),
                 &format!("执行 {} / {}", s(&task, "name"), s(&node, "label")),
@@ -527,12 +675,32 @@ impl Context<'_> {
             } else {
                 0
             };
-            let mut result = self.node(&node, depth);
+            if s(&node, "type") == "parallel" {
+                let join = s(&node["params"], "joinId");
+                let handled = edges
+                    .iter()
+                    .any(|e| s(e, "source") == join && s(e, "sourceHandle") == "error");
+                let result = self.parallel(&task, &node, depth, handled);
+                if let Err(error) = result {
+                    self.check()?;
+                    if !handled {
+                        return Err(error);
+                    }
+                    self.variables[s(&node["params"], "output")]["error"] = json!(error);
+                    join_error = Some(error);
+                }
+                current = join.into();
+                continue;
+            }
+            let mut result = if s(&node, "type") == "join" && join_error.is_some() {
+                Err(join_error.take().unwrap())
+            } else {
+                self.node(&node, depth)
+            };
+            self.task_id = task_id.into();
+            self.node_id = current.clone();
             for _ in 0..retries {
-                if result.is_ok()
-                    || self.stopped()
-                    || self.job.control.refresh.load(Ordering::SeqCst)
-                {
+                if result.is_ok() || self.stopped() || self.interrupted() {
                     break;
                 }
                 self.wait(250)?;
@@ -547,25 +715,43 @@ impl Context<'_> {
                     result = Err(format!("节点返回 {exit}，请配置对应出口或错误分支"));
                 }
             }
+            if self.interrupted() && self.action_sent {
+                self.gate(false, &current)?;
+                self.log(
+                    "warn",
+                    Some(&current),
+                    "操作已发送；恢复后跳过，不重复发送",
+                    json!({}),
+                );
+                result = Ok("success".into());
+            }
             let mut exit = match result {
                 Ok(exit) => exit,
                 Err(error) => {
-                    if !self.action_sent
-                        && self.job.control.refresh.load(Ordering::SeqCst)
-                        && self.job.control.paused.load(Ordering::SeqCst)
-                    {
+                    if !self.action_sent && self.interrupted() {
                         self.gate(false, &current)?;
+                        entered = true;
                         continue;
                     }
                     if self.stopped() {
                         return Err(error);
                     }
+
                     let disconnected = error.contains("device offline")
                         || error.contains("device not found")
                         || error.contains("no devices")
                         || error.contains("device '") && error.contains("not found")
                         || error.contains("unauthorized");
                     self.failure(&current, &error);
+                    if disconnected {
+                        *self
+                            .job
+                            .control
+                            .shared
+                            .fatal
+                            .lock()
+                            .map_err(|e| e.to_string())? = Some(error.clone());
+                    }
                     if disconnected
                         || error.starts_with("任务失败:")
                         || error.contains("最大运行")
@@ -579,15 +765,25 @@ impl Context<'_> {
                     {
                         "error".into()
                     } else {
+                        if let Some(group) = &self.group {
+                            if group.handle_error {
+                                group.cancelled.store(true, Ordering::SeqCst);
+                                return Err(error);
+                            }
+                        }
                         self.core.update_run(&self.job.id, json!({"error":error}))?;
+                        self.job
+                            .control
+                            .shared
+                            .revision
+                            .fetch_add(1, Ordering::SeqCst);
                         self.job.control.paused.store(true, Ordering::SeqCst);
                         self.job.control.permits.store(0, Ordering::SeqCst);
                         self.gate(false, &current)?;
                         self.core
                             .update_run(&self.job.id, json!({"error":Value::Null}))?;
                         if is_action(s(&node, "type")) && self.action_sent {
-                            self.core.log(
-                                &self.job.id,
+                            self.log(
                                 "warn",
                                 Some(&current),
                                 "跳过结果不确定的设备操作；恢复后不会自动重复发送",
@@ -595,6 +791,7 @@ impl Context<'_> {
                             );
                             "success".into()
                         } else {
+                            entered = true;
                             continue;
                         }
                     }
@@ -606,8 +803,7 @@ impl Context<'_> {
             if exit.is_empty() {
                 exit = "success".into();
             }
-            self.core.log(
-                &self.job.id,
+            self.log(
                 "info",
                 Some(&current),
                 &format!("节点完成 → {exit}"),
@@ -626,6 +822,132 @@ impl Context<'_> {
         }
         Ok(())
     }
+    fn parallel(
+        &mut self,
+        task: &Value,
+        node: &Value,
+        depth: usize,
+        handle_error: bool,
+    ) -> Result<()> {
+        if self.group.is_some() {
+            return Err("第一版不支持嵌套并行".into());
+        }
+        let group = Arc::new(Group {
+            cancelled: AtomicBool::new(false),
+            handle_error,
+        });
+        let branches = arr(&node["params"], "branches");
+        let join = s(&node["params"], "joinId");
+        let output = s(&node["params"], "output");
+        self.locators
+            .retain(|key, _| !key.starts_with(&format!("{output}.")));
+        self.job.control.shared.clear_branches();
+        self.activity("joining")?;
+        let mut children = Vec::new();
+        for branch in &branches {
+            let id = s(branch, "id");
+            let entry = arr(task, "edges")
+                .into_iter()
+                .find(|e| s(e, "source") == s(node, "id") && s(e, "sourceHandle") == id)
+                .ok_or("并行分支未连接")?;
+            let child = Context {
+                core: self.core,
+                job: self.job,
+                root: self.root.clone(),
+                variables: self.variables.clone(),
+                locators: self.locators.clone(),
+                writes: HashSet::new(),
+                started: self.started,
+                key: id.into(),
+                branch_name: s(branch, "name").into(),
+                task_id: s(task, "id").into(),
+                node_id: s(&entry, "target").into(),
+                revision: self.revision,
+                group: Some(group.clone()),
+                frame: None,
+                action_sent: false,
+            };
+            child.activity("pending")?;
+            children.push(child);
+        }
+        let results = thread::scope(|scope| {
+            let handles: Vec<_> = children
+                .into_iter()
+                .map(|mut child| {
+                    scope.spawn(move || {
+                        let entry = child.node_id.clone();
+                        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            child.execute_path(s(task, "id"), depth, Some(&entry), join)
+                        }))
+                        .unwrap_or_else(|_| Err("并行分支执行器出现内部错误".into()));
+                        let status = if result.is_ok() {
+                            "completed"
+                        } else if result.as_ref().is_err_and(|e| e == "运行已停止") {
+                            "cancelled"
+                        } else {
+                            "failed"
+                        };
+                        if result.is_err() {
+                            child
+                                .group
+                                .as_ref()
+                                .unwrap()
+                                .cancelled
+                                .store(true, Ordering::SeqCst);
+                        }
+                        let _ = child.activity(status);
+                        child.log(
+                            if result.is_ok() { "info" } else { "error" },
+                            Some(&entry),
+                            &format!("分支 {} → {status}", child.branch_name),
+                            json!({"error":result.as_ref().err()}),
+                        );
+                        (child, result)
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().map_err(|_| "并行线程异常退出".to_string()))
+                .collect::<Result<Vec<_>>>()
+        })?;
+        let mut values = json!({});
+        let mut errors = Vec::new();
+        for (child, result) in results {
+            match result {
+                Ok(()) => {
+                    let exported: serde_json::Map<String, Value> = child
+                        .variables
+                        .as_object()
+                        .unwrap()
+                        .iter()
+                        .filter(|(key, _)| child.writes.contains(*key))
+                        .map(|(key, value)| (key.clone(), value.clone()))
+                        .collect();
+                    values[&child.branch_name] = Value::Object(exported);
+                    for (name, locator) in child.locators {
+                        if !child
+                            .writes
+                            .contains(name.split('.').next().unwrap_or(&name))
+                        {
+                            continue;
+                        }
+                        self.locators
+                            .insert(format!("{output}.{}.{name}", child.branch_name), locator);
+                    }
+                }
+                Err(error) => errors.push(format!("{}: {error}", child.branch_name)),
+            }
+        }
+        self.variables[output] = values;
+        self.writes.insert(output.into());
+        self.activity("running")?;
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors.join("；"))
+        }
+    }
     fn node(&mut self, node: &Value, depth: usize) -> Result<String> {
         let kind = s(node, "type");
         let p = &node["params"];
@@ -636,10 +958,11 @@ impl Context<'_> {
         };
         match kind {
             "screenshot" => {
+                self.writes.insert(output.into());
                 let frame = self.capture()?;
                 let path = self.core.data.join("runs").join(&self.job.id).join(format!(
                     "screen-{}-{}.png",
-                    self.steps,
+                    util::id(),
                     util::id()
                 ));
                 fs::copy(s(&frame, "path"), &path).map_err(|e| e.to_string())?;
@@ -647,6 +970,7 @@ impl Context<'_> {
                     json!({"path":path,"width":frame["width"],"height":frame["height"]});
             }
             "match" | "ocr" | "locate" => {
+                self.writes.insert(output.into());
                 let result = self.detect(kind, p)?;
                 let found = b(&result, "found");
                 self.variables[output] = result.clone();
@@ -662,6 +986,7 @@ impl Context<'_> {
                 return Ok(if found { "success" } else { "notFound" }.into());
             }
             "click" | "longPress" | "swipe" | "key" | "text" | "launch" => {
+                let _lease = self.lease()?;
                 let mut action = p.clone();
                 if ["click", "longPress"].contains(&kind) && p.get("x").is_none() {
                     let target = s(p, "target");
@@ -682,10 +1007,15 @@ impl Context<'_> {
                         return Err("识别结果没有可点击区域，请使用图片/控件定位或校准后的固定坐标；没有发送点击".into());
                     }
                     if kind == "click"
-                        && p.get("randomPoint").and_then(Value::as_bool).unwrap_or(true)
+                        && p.get("randomPoint")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(true)
                         && ["match", "locate"].contains(&locator_kind.as_str())
                     {
-                        let frame = self.frame.as_ref().ok_or("缺少当前设备截图，没有发送操作")?;
+                        let frame = self
+                            .frame
+                            .as_ref()
+                            .ok_or("缺少当前设备截图，没有发送操作")?;
                         // 在目标与屏幕相交区域内均匀抽取整数像素，不包含右侧和底部边界。
                         for (axis, size) in [("x", "width"), ("y", "height")] {
                             let origin = n(bounds, axis, f64::NAN);
@@ -701,7 +1031,9 @@ impl Context<'_> {
                             let limit = (u32::MAX as u64 + 1) / span * span;
                             let coordinate = loop {
                                 let id = uuid::Uuid::new_v4();
-                                let random = u32::from_le_bytes(id.as_bytes()[..4].try_into().unwrap()) as u64;
+                                let random =
+                                    u32::from_le_bytes(id.as_bytes()[..4].try_into().unwrap())
+                                        as u64;
                                 if random < limit {
                                     break lower + random % span;
                                 }
@@ -712,7 +1044,14 @@ impl Context<'_> {
                         action["x"] = json!(n(bounds, "x", 0.0) + n(bounds, "width", 0.0) / 2.0);
                         action["y"] = json!(n(bounds, "y", 0.0) + n(bounds, "height", 0.0) / 2.0);
                     }
-                    self.variables[target] = located;
+                    self.writes
+                        .insert(target.split('.').next().unwrap_or(target).into());
+                    let path = format!("/{}", target.split('.').collect::<Vec<_>>().join("/"));
+                    if let Some(value) = self.variables.pointer_mut(&path) {
+                        *value = located;
+                    } else {
+                        self.variables[target] = located;
+                    }
                 } else {
                     // Fixed coordinates must be checked before the first input,
                     // including when this action is the root's first node.
@@ -749,23 +1088,40 @@ impl Context<'_> {
                     }
                 }
                 if b(p, "consumable") {
-                    if self.consumables >= n(&self.root["limits"], "maxConsumables", 0.0) as u64 {
+                    if self.job.control.shared.consumables.load(Ordering::SeqCst)
+                        >= n(&self.root["limits"], "maxConsumables", 0.0) as u64
+                    {
+                        *self
+                            .job
+                            .control
+                            .shared
+                            .fatal
+                            .lock()
+                            .map_err(|e| e.to_string())? = Some("已达到耗材上限".into());
                         return Err("已达到耗材上限，设备操作未发送".into());
                     }
                 }
                 // Pause requests arriving during recognition cannot lead to a stale click.
-                if self.job.control.refresh.load(Ordering::SeqCst) {
+                if self.interrupted() {
                     return Err("定位期间收到暂停操作，请恢复后重新识别".into());
                 }
                 let io = self.core.io_lock(&self.job.serial)?;
                 let _guard = io.lock().map_err(|e| e.to_string())?;
                 self.check()?;
-                if self.job.control.refresh.load(Ordering::SeqCst) {
+                if self.interrupted() {
                     return Err("收到暂停请求，操作尚未发送".into());
                 }
                 let args = crate::adb::Adb::action_args(kind, &action)?;
                 if b(p, "consumable") {
-                    self.consumables += 1;
+                    self.job
+                        .control
+                        .shared
+                        .consumables
+                        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |used| {
+                            (used < n(&self.root["limits"], "maxConsumables", 0.0) as u64)
+                                .then_some(used + 1)
+                        })
+                        .map_err(|_| "已达到耗材上限")?;
                 }
                 self.action_sent = true;
                 self.core
@@ -776,6 +1132,7 @@ impl Context<'_> {
             }
             "wait" => self.wait(n(p, "durationMs", 1000.0).clamp(0.0, 3600000.0) as u64)?,
             "setVariable" => {
+                self.writes.insert(s(p, "name").into());
                 self.variables[s(p, "name")] =
                     expression::eval(s(p, "expression"), &self.variables)?;
             }
@@ -790,7 +1147,15 @@ impl Context<'_> {
                 }
                 .into())
             }
-            "subflow" => self.execute(s(p, "taskId"), depth + 1)?,
+            "subflow" => {
+                let _lease = if b(p, "exclusive") {
+                    Some(self.lease()?)
+                } else {
+                    None
+                };
+                self.execute(s(p, "taskId"), depth + 1)?;
+            }
+            "join" => {}
             "loop" => {
                 let count = n(p, "count", 0.0).max(0.0) as u64;
                 let duration = n(p, "durationSecs", 0.0).max(0.0);
@@ -812,6 +1177,7 @@ impl Context<'_> {
                         break;
                     }
                     self.variables["loopIndex"] = json!(iteration);
+                    self.writes.insert("loopIndex".into());
                     self.execute(s(p, "taskId"), depth + 1)?;
                     iteration += 1;
                 }
@@ -839,8 +1205,7 @@ impl Context<'_> {
                 screenshot = json!(target);
             }
         }
-        self.core.log(
-            &self.job.id,
+        self.log(
             "error",
             Some(node),
             error,

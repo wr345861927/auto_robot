@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { VueFlow, Handle, Position, useVueFlow } from '@vue-flow/core';
 import type { Connection } from '@vue-flow/core';
 import { Background } from '@vue-flow/background';
@@ -14,6 +14,7 @@ import NodeProperties from '../components/NodeProperties.vue';
 import ScreenInspector from '../components/ScreenInspector.vue';
 import RunLauncher from '../components/RunLauncher.vue';
 import VariablesEditor from '../components/VariablesEditor.vue';
+import { parallelErrors, regionNodes } from '../parallel';
 interface EditorEdge {
   id: string;
   source: string;
@@ -45,16 +46,25 @@ const draft = ref<TaskDefinition>(clone(app.editorTask || newTask())),
   variableJson = ref('{}'),
   dirty = ref(false),
   lastSaved = ref(''),
-  search = ref('');
-const { screenToFlowCoordinate, fitView } = useVueFlow('task-editor');
+  search = ref(''),
+  logBranch = ref(''),
+  stepBranch = ref('');
+const { screenToFlowCoordinate, fitView, updateNodeInternals } = useVueFlow('task-editor');
 const activeRun = computed(() =>
   app.runs.find(
-    (r) => r.taskId === draft.value.id && ['running', 'paused', 'queued'].includes(r.status),
+    (r) =>
+      (r.taskId === draft.value.id || r.activities?.some((a) => a.taskId === draft.value.id)) &&
+      ['running', 'pausing', 'paused', 'queued'].includes(r.status),
   ),
 );
 const editorLogs = computed(() =>
   app.logs
-    .filter((l) => app.runs.find((r) => r.id === l.runId)?.taskId === draft.value.id)
+    .filter(
+      (l) =>
+        (l.data?.taskId === draft.value.id ||
+          app.runs.find((r) => r.id === l.runId)?.taskId === draft.value.id) &&
+        (!logBranch.value || l.data?.branchId === logBranch.value),
+    )
     .slice(-100),
 );
 const selectedNode = computed({
@@ -132,10 +142,35 @@ watch(
   [nodes, edges, draft],
   () => {
     dirty.value = JSON.stringify(serialize()) !== lastSaved.value;
+    for (const edge of edges.value) {
+      const source = nodes.value.find((n) => n.id === edge.source)?.data;
+      if (source) edge.label = outletLabel(source, edge.sourceHandle || 'success');
+    }
   },
   { deep: true },
 );
+watch(
+  () =>
+    nodes.value.map((n) => `${n.id}:${handlesFor(n.data.type, n.data.params).join(',')}`).join(';'),
+  async () => {
+    await nextTick();
+    updateNodeInternals(nodes.value.map((n) => n.id));
+  },
+);
+watch(
+  () => activeRun.value?.activities,
+  async (activities) => {
+    await nextTick();
+    updateNodeInternals(nodes.value.map((n) => n.id));
+    if (
+      stepBranch.value &&
+      !activities?.some((a) => a.id === stepBranch.value && a.status === 'paused')
+    )
+      stepBranch.value = '';
+  },
+);
 function addNode(type: NodeType, position?: { x: number; y: number }) {
+  if (type === 'join') return;
   checkpoint();
   const id = uid(),
     meta = nodeMeta[type];
@@ -151,8 +186,37 @@ function addNode(type: NodeType, position?: { x: number; y: number }) {
     breakpoint: false,
   };
   nodes.value.push({ id, type: 'automation', position: definition.position, data: definition });
+  if (type === 'parallel') {
+    const joinId = uid();
+    definition.params = {
+      output: `parallelResult${nodes.value.filter((n) => n.data.type === 'parallel').length > 1 ? nodes.value.filter((n) => n.data.type === 'parallel').length : ''}`,
+      joinId,
+      branches: [
+        { id: uid(), name: '分支A' },
+        { id: uid(), name: '分支B' },
+      ],
+    };
+    const join: NodeDefinition = {
+      id: joinId,
+      type: 'join',
+      label: '并行汇合',
+      position: { x: definition.position.x + 540, y: definition.position.y },
+      params: { parallelId: id },
+      breakpoint: false,
+    };
+    nodes.value.push({ id: joinId, type: 'automation', position: join.position, data: join });
+    for (const branch of definition.params.branches)
+      edges.value.push({
+        id: uid(),
+        source: id,
+        target: joinId,
+        sourceHandle: branch.id,
+        label: branch.name,
+        type: 'smoothstep',
+      });
+  }
   selectedId.value = id;
-  if (nodes.value.length === 1) draft.value.entryNodeId = id;
+  if (nodes.value.length === (type === 'parallel' ? 2 : 1)) draft.value.entryNodeId = id;
 }
 function dragStart(event: DragEvent, type: NodeType) {
   event.dataTransfer?.setData('application/auto-robot-node', type);
@@ -181,20 +245,138 @@ function connect(connection: Connection) {
     style: { stroke: sourceHandle === 'error' ? '#e5a1a1' : '#a3b0c7' },
   });
 }
+function outletLabel(data: NodeDefinition, handle: string) {
+  return data.type === 'parallel'
+    ? data.params.branches?.find((b: { id: string }) => b.id === handle)?.name || handle
+    : handleLabel[handle];
+}
+function nodeStates(id: string) {
+  return (
+    activeRun.value?.activities?.filter((a) => a.taskId === draft.value.id && a.nodeId === id) || []
+  );
+}
+function nodeExecuting(id: string) {
+  return nodeStates(id).some((a) => ['running', 'waitingDevice'].includes(a.status));
+}
+const logBranches = computed(() => [
+  ...new Map(
+    app.logs
+      .filter(
+        (log) =>
+          log.data?.branchId &&
+          (log.data?.taskId === draft.value.id ||
+            app.runs.find((r) => r.id === log.runId)?.taskId === draft.value.id),
+      )
+      .map((log) => [
+        log.data.branchId,
+        { id: log.data.branchId, name: log.data.branchName || '主流程' },
+      ]),
+  ).values(),
+]);
+function joinProgress(id: string) {
+  const start = nodes.value.find((n) => n.data.params.joinId === id);
+  const ids = start?.data.params.branches?.map((b: { id: string }) => b.id) || [];
+  const activities = activeRun.value?.activities?.filter((a) => ids.includes(a.id)) || [];
+  return activities.length
+    ? `已完成 ${activities.filter((a) => a.status === 'completed').length} / ${ids.length}`
+    : '';
+}
+function addBranch() {
+  const node = selectedNode.value;
+  if (!node || node.type !== 'parallel' || node.params.branches.length >= 4) return;
+  checkpoint();
+  const name = ['分支A', '分支B', '分支C', '分支D'].find(
+    (name) => !node.params.branches.some((b: { name: string }) => b.name === name),
+  )!;
+  const branch = { id: uid(), name };
+  node.params.branches.push(branch);
+  edges.value.push({
+    id: uid(),
+    source: node.id,
+    target: node.params.joinId,
+    sourceHandle: branch.id,
+    label: name,
+    type: 'smoothstep',
+  });
+}
+function removeBranch(id: string) {
+  const node = selectedNode.value;
+  if (!node || node.params.branches.length <= 2) return;
+  checkpoint();
+  const graph = serialize();
+  graph.edges = graph.edges.filter((e) => e.source !== node.id || e.sourceHandle === id);
+  const removed = regionNodes(graph, node);
+  node.params.branches = node.params.branches.filter((b: { id: string }) => b.id !== id);
+  nodes.value = nodes.value.filter((n) => !removed.has(n.id));
+  edges.value = edges.value.filter(
+    (e) =>
+      !removed.has(e.source) &&
+      !removed.has(e.target) &&
+      !(e.source === node.id && e.sourceHandle === id),
+  );
+}
 function removeNode() {
   if (!selectedId.value) return;
   checkpoint();
-  nodes.value = nodes.value.filter((n) => n.id !== selectedId.value);
-  edges.value = edges.value.filter(
-    (e) => e.source !== selectedId.value && e.target !== selectedId.value,
-  );
-  if (draft.value.entryNodeId === selectedId.value)
+  const selected = selectedNode.value;
+  const start =
+    selected?.type === 'join'
+      ? nodes.value.find((n) => n.id === selected.params.parallelId)?.data
+      : selected;
+  const removed =
+    start?.type === 'parallel'
+      ? new Set([start.id, start.params.joinId, ...regionNodes(serialize(), start)])
+      : new Set([selectedId.value]);
+  nodes.value = nodes.value.filter((n) => !removed.has(n.id));
+  edges.value = edges.value.filter((e) => !removed.has(e.source) && !removed.has(e.target));
+  if (!nodes.value.some((n) => n.id === draft.value.entryNodeId))
     draft.value.entryNodeId = nodes.value[0]?.id || '';
   selectedId.value = '';
 }
 function copyNode() {
   const node = nodes.value.find((n) => n.id === selectedId.value);
   if (!node) return;
+  if (node.data.type === 'parallel' || node.data.type === 'join') {
+    const start =
+      node.data.type === 'parallel'
+        ? node.data
+        : nodes.value.find((n) => n.id === node.data.params.parallelId)?.data;
+    if (!start) return;
+    checkpoint();
+    const ids = new Set([start.id, start.params.joinId, ...regionNodes(serialize(), start)]);
+    const mapping = new Map([...ids].map((id) => [id, uid()]));
+    const branches = new Map<string, string>(
+      start.params.branches.map((b: { id: string }) => [b.id, uid()]),
+    );
+    const copies = nodes.value
+      .filter((n) => ids.has(n.id))
+      .map((n) => {
+        const copy = clone(n);
+        copy.id = mapping.get(n.id)!;
+        copy.data.id = copy.id;
+        copy.position = { x: n.position.x + 40, y: n.position.y + 260 };
+        copy.data.position = clone(copy.position);
+        if (copy.data.type === 'parallel') {
+          copy.data.params.joinId = mapping.get(start.params.joinId);
+          copy.data.params.branches.forEach((b: { id: string }) => (b.id = branches.get(b.id)!));
+        }
+        if (copy.data.type === 'join') copy.data.params.parallelId = mapping.get(start.id);
+        return copy;
+      });
+    const lines = edges.value
+      .filter((e) => ids.has(e.source) && ids.has(e.target))
+      .map((e) => ({
+        ...clone(e),
+        id: uid(),
+        source: mapping.get(e.source)!,
+        target: mapping.get(e.target)!,
+        sourceHandle: branches.get(e.sourceHandle || '') || e.sourceHandle,
+      }));
+    nodes.value.push(...copies);
+    edges.value.push(...lines);
+    selectedId.value = mapping.get(start.id)!;
+    return;
+  }
   checkpoint();
   const id = uid();
   nodes.value.push({
@@ -235,6 +417,7 @@ function localValidate(task: TaskDefinition) {
     if (n.type === 'match' && !n.params.assetIds?.length)
       errors.push(`${n.label}：请选择至少一张图片。`);
   });
+  errors.push(...parallelErrors(task, app.tasks));
   return errors;
 }
 async function validate() {
@@ -269,7 +452,12 @@ async function save() {
 }
 async function control(action: string) {
   if (activeRun.value)
-    await attempt(() => ipc('control_run', { runId: activeRun.value!.id, action }));
+    await attempt(() =>
+      ipc('control_run', {
+        runId: activeRun.value!.id,
+        action: action === 'step' && stepBranch.value ? `step:${stepBranch.value}` : action,
+      }),
+    );
 }
 function keydown(e: KeyboardEvent) {
   if ((e.target as HTMLElement).closest('input,textarea,[contenteditable=true]')) return;
@@ -408,7 +596,7 @@ onUnmounted(() => {
           <button
             v-for="(meta, type) in Object.fromEntries(
               Object.entries(nodeMeta).filter(
-                ([, m]) => m.group === group && m.label.includes(search),
+                ([type, m]) => type !== 'join' && m.group === group && m.label.includes(search),
               ),
             )"
             :key="type"
@@ -475,7 +663,9 @@ onUnmounted(() => {
                 'automation-node',
                 {
                   selected: selected || selectedId === id,
-                  executing: activeRun?.currentNodeId === id,
+                  executing:
+                    nodeExecuting(id) ||
+                    (!activeRun?.activities && activeRun?.currentNodeId === id),
                 },
               ]"
               :style="{ '--node-color': nodeMeta[data.type as NodeType].color }"
@@ -492,18 +682,22 @@ onUnmounted(() => {
                 {{ nodeMeta[data.type as NodeType].label }}
                 <span v-if="data.params.output">→ {{ data.params.output }}</span>
               </div>
+              <div v-for="state in nodeStates(id)" :key="state.id" class="node-activity">
+                {{ state.name || '主流程' }} · {{ statusNames[state.status] }}
+              </div>
+              <div v-if="data.type === 'join'" class="helper">{{ joinProgress(id) }}</div>
               <div class="node-outlets">
                 <span
-                  v-for="(handle, i) in handlesFor(data.type)"
+                  v-for="(handle, i) in handlesFor(data.type, data.params)"
                   :key="handle"
                   :class="['outlet', handle]"
-                  >{{ handleLabel[handle]
+                  >{{ outletLabel(data, handle)
                   }}<Handle
                     :id="handle"
                     type="source"
                     :position="Position.Right"
                     :style="{
-                      top: `${67 + i * 22}px`,
+                      top: `${67 + i * 22 + nodeStates(id).length * 20 + (data.type === 'join' && joinProgress(id) ? 20 : 0)}px`,
                       background:
                         handle === 'error'
                           ? '#e8aaaa'
@@ -544,6 +738,8 @@ onUnmounted(() => {
           @copy="copyNode"
           @entry="draft.entryNodeId = selectedId"
           @open-subflow="openSubflow"
+          @add-branch="addBranch"
+          @remove-branch="removeBranch"
         />
         <div v-else class="properties-empty">
           <Icon name="pointer" :size="31" />
@@ -562,17 +758,49 @@ onUnmounted(() => {
           <span class="count-badge">{{ editorLogs.length }}</span>
         </button>
         <div class="actions">
+          <el-select
+            v-model="logBranch"
+            size="small"
+            clearable
+            placeholder="全部分支日志"
+            style="width: 150px"
+          >
+            <el-option
+              v-for="branch in logBranches"
+              :key="branch.id"
+              :value="branch.id"
+              :label="branch.name"
+            />
+          </el-select>
           <template v-if="activeRun"
             ><span class="run-status" :class="activeRun.status">{{
               statusNames[activeRun.status]
             }}</span
             ><el-button
               size="small"
+              :disabled="activeRun.status === 'pausing'"
               @click="control(activeRun.status === 'paused' ? 'resume' : 'pause')"
               >{{ activeRun.status === 'paused' ? '继续' : '暂停' }}</el-button
+            ><el-select
+              v-if="activeRun.activities?.some((a) => a.id !== 'main' && a.status === 'paused')"
+              v-model="stepBranch"
+              size="small"
+              placeholder="选择单步分支"
+              style="width: 150px"
+            >
+              <el-option
+                v-for="branch in activeRun.activities.filter((a) => a.status === 'paused')"
+                :key="branch.id"
+                :value="branch.id"
+                :label="branch.name || '主流程'"
+              /> </el-select
             ><el-button
               size="small"
-              :disabled="activeRun.status !== 'paused'"
+              :disabled="
+                activeRun.status !== 'paused' ||
+                (!!activeRun.activities?.some((a) => a.id !== 'main' && a.status === 'paused') &&
+                  !stepBranch)
+              "
               @click="control('step')"
               ><Icon name="step" :size="13" />单步</el-button
             ><el-button size="small" type="danger" plain @click="control('stop')"
@@ -588,7 +816,10 @@ onUnmounted(() => {
         <div v-for="log in editorLogs" :key="log.id" :class="['log-line', log.level]">
           <time>{{ new Date(log.at).toLocaleTimeString() }}</time
           ><span>{{ log.level.toUpperCase() }}</span
-          ><b>{{ log.message }}</b>
+          ><b
+            ><span v-if="log.data?.branchName">[{{ log.data.branchName }}] </span
+            >{{ log.message }}</b
+          >
         </div>
         <div v-if="!editorLogs.length && !errors.length" class="log-placeholder">
           <span

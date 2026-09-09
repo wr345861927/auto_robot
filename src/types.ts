@@ -14,7 +14,9 @@ export type NodeType =
   | 'condition'
   | 'loop'
   | 'subflow'
-  | 'end';
+  | 'end'
+  | 'parallel'
+  | 'join';
 export interface Rect {
   x: number;
   y: number;
@@ -110,9 +112,26 @@ export interface RunRecord {
   status: string;
   startedAt: string;
   finishedAt?: string;
+  /** 当前运行节点，保留串行记录兼容字段。 */
   currentNodeId?: string;
+  /** 同时运行或等待设备的节点。 */
+  currentNodeIds?: string[];
+  /** 主流程与并行分支的最新状态。 */
+  activities?: BranchActivity[];
   error?: string;
   steps: number;
+}
+export interface BranchActivity {
+  /** 分支标识，主流程固定为 main。 */
+  id: string;
+  /** 用户配置的分支名称。 */
+  name: string;
+  /** 当前所在任务。 */
+  taskId: string;
+  /** 当前节点。 */
+  nodeId: string;
+  /** 分支执行状态。 */
+  status: string;
 }
 export interface LogEntry {
   id: string;
@@ -158,6 +177,11 @@ export const statusNames: Record<string, string> = {
   queued: '排队中',
   running: '运行中',
   paused: '已暂停',
+  pausing: '暂停中',
+  pending: '等待开始',
+  waitingDevice: '等待设备',
+  joining: '等待汇合',
+  cancelled: '已取消',
   completed: '已完成',
   failed: '失败',
   stopped: '已停止',
@@ -166,7 +190,8 @@ export const statusNames: Record<string, string> = {
   offline: '离线',
   unauthorized: '等待授权',
 };
-export const activeStatus = (status: string) => ['running', 'paused', 'queued'].includes(status);
+export const activeStatus = (status: string) =>
+  ['running', 'pausing', 'paused', 'queued'].includes(status);
 export const nodeMeta: Record<
   NodeType,
   {
@@ -208,7 +233,7 @@ export const nodeMeta: Record<
     color: '#4264eb',
     icon: 'scan',
     description: '读取中英文、数字与百分比',
-    defaults: { output: 'ocr', numeric: true, minConfidence: 0.6 },
+    defaults: { output: 'ocr', numeric: true, minConfidence: 0.6, defaultValue: '' },
   },
   locate: {
     label: '控件定位',
@@ -306,6 +331,22 @@ export const nodeMeta: Record<
     description: '复用另一个任务',
     defaults: { taskId: '' },
   },
+  parallel: {
+    label: '并行开始',
+    group: '逻辑',
+    color: '#b57528',
+    icon: 'branch',
+    description: '同时推进 2–4 条分支，全部完成后在配对节点汇合',
+    defaults: { branches: [], joinId: '', output: 'parallelResult' },
+  },
+  join: {
+    label: '并行汇合',
+    group: '逻辑',
+    color: '#b57528',
+    icon: 'layers',
+    description: '等待所有分支完成，下游只执行一次；由并行开始自动创建',
+    defaults: { parallelId: '' },
+  },
   end: {
     label: '结束',
     group: '逻辑',
@@ -315,14 +356,16 @@ export const nodeMeta: Record<
     defaults: { message: '任务完成' },
   },
 };
-export const handlesFor = (type: NodeType) =>
-  type === 'condition'
-    ? ['true', 'false', 'error']
-    : ['match', 'ocr', 'locate'].includes(type)
-      ? ['success', 'notFound', 'error']
-      : type === 'end'
-        ? []
-        : ['success', 'error'];
+export const handlesFor = (type: NodeType, params: Record<string, any> = {}): string[] =>
+  type === 'parallel'
+    ? (params.branches || []).map((b: { id: string }) => b.id)
+    : type === 'condition'
+      ? ['true', 'false', 'error']
+      : ['match', 'ocr', 'locate'].includes(type)
+        ? ['success', 'notFound', 'error']
+        : type === 'end'
+          ? []
+          : ['success', 'error'];
 export const handleLabel: Record<string, string> = {
   success: '成功',
   notFound: '未找到',

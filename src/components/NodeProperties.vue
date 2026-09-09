@@ -5,6 +5,7 @@ import { nodeMeta } from '../types';
 import type { NodeDefinition, TaskDefinition } from '../types';
 import ExpressionBuilder from './ExpressionBuilder.vue';
 import Icon from './Icon.vue';
+import { parallelVariablePaths } from '../parallel';
 const node = defineModel<NodeDefinition>({ required: true });
 const props = defineProps<{ task: TaskDefinition }>();
 const emit = defineEmits<{
@@ -13,6 +14,8 @@ const emit = defineEmits<{
   copy: [];
   entry: [];
   openSubflow: [id: string];
+  addBranch: [];
+  removeBranch: [id: string];
 }>();
 const app = useAppStore();
 const params = computed(() => node.value.params);
@@ -42,8 +45,9 @@ const timeoutMax = computed({
 });
 const variables = computed(() => [
   ...Object.keys(props.task.variables),
+  ...parallelVariablePaths(props.task, app.tasks),
   ...props.task.nodes.flatMap((n) =>
-    n.params.output
+    n.params.output && n.type !== 'parallel'
       ? [
           `${n.params.output}.found`,
           `${n.params.output}.text`,
@@ -159,7 +163,14 @@ const scales = computed({
           ><el-switch v-model="params.numeric" active-text="同时解析数字" /></el-form-item
         ><el-form-item label="最低识别置信度"
           ><el-slider v-model="params.minConfidence" :min="0" :max="1" :step="0.05" /></el-form-item
-      ></template>
+        ><el-form-item label="默认值"
+          ><el-input v-model="params.defaultValue" placeholder="留空则不启用" clearable
+        /></el-form-item>
+        <p class="helper">
+          未识别到可信文字或无法解析数字时，使用默认值并按成功处理。开启数字解析时须填写数字，支持
+          0、负数、小数和百分比。
+        </p>
+      </template>
       <template v-if="['match', 'ocr'].includes(node.type)"
         ><el-form-item label="识别区域（原始截图像素）"
           ><div v-if="params.roi" class="roi-fields">
@@ -288,6 +299,39 @@ const scales = computed({
               v-model="params.whileExpression"
               :variables="variables" /></el-form-item></template
       ></template>
+      <template v-if="node.type === 'parallel'">
+        <el-form-item label="结果变量"><el-input v-model="params.output" /></el-form-item>
+        <el-form-item v-for="branch in params.branches" :key="branch.id" label="分支名称">
+          <div class="inline-form">
+            <el-input v-model="branch.name" /><el-button
+              :disabled="params.branches.length <= 2"
+              @click="emit('removeBranch', branch.id)"
+              >移除</el-button
+            >
+          </div>
+        </el-form-item>
+        <el-button :disabled="params.branches.length >= 4" @click="emit('addBranch')"
+          >添加分支</el-button
+        >
+        <p class="helper">
+          全部分支完成后继续。名称仅含文字、数字、下划线，不以数字开头。结果示例：{{
+            params.output
+          }}.分支A.ocr.number。各分支变量独立，汇合后才可读取。
+        </p>
+      </template>
+      <template v-if="node.type === 'join'"
+        ><p class="helper">
+          全部完成走成功出口。未处理的分支错误走异常出口；未连接异常出口时暂停整个任务，恢复时保留各分支进度。
+        </p></template
+      >
+      <template v-if="node.type === 'subflow'">
+        <el-form-item
+          ><el-checkbox v-model="params.exclusive">独占设备执行</el-checkbox></el-form-item
+        >
+        <p class="helper">
+          适用于打开页面、选择目标、操作、返回等连续步骤。其他分支的设备访问排队，计算与等待继续；权限由内部子流程继承。
+        </p>
+      </template>
       <template v-if="node.type === 'end'"
         ><el-form-item label="结束状态"
           ><el-select v-model="params.status" placeholder="完成"
