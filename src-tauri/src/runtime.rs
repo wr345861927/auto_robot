@@ -15,7 +15,7 @@ use std::{
     fs,
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
-        Arc,
+        Arc, Mutex,
     },
     thread,
     time::{Duration, Instant},
@@ -237,6 +237,7 @@ fn device_loop(core: Arc<Core>, serial: String) {
             group: None,
             root,
             frame: None,
+            shared_frame: Arc::new(Mutex::new(None)),
             action_sent: false,
         };
         if !context.variables.is_object() {
@@ -345,6 +346,8 @@ struct Context<'a> {
     revision: u64,
     group: Option<Arc<Group>>,
     frame: Option<Value>,
+    /// 本次运行及其并行分支共享的最近截图；版本号用于暂停、恢复后的失效检查。
+    shared_frame: Arc<Mutex<Option<(u64, Value)>>>,
     action_sent: bool,
 }
 struct Group {
@@ -389,6 +392,21 @@ impl Context<'_> {
         data["branchName"] = json!(self.branch_name);
         data["taskId"] = json!(self.task_id);
         self.core.log(&self.job.id, level, node, message, data);
+    }
+
+    /// 记录阶段实际耗时，包括失败或中断前的耗时，保留任务和分支归属。
+    fn timed<T>(&mut self, stage: &str, action: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        let started = Instant::now();
+        let result = action(self);
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+        let status = if result.is_ok() { "完成" } else { "失败或中断" };
+        self.log(
+            if result.is_ok() { "info" } else { "warn" },
+            Some(&self.node_id),
+            &format!("阶段 · {stage}：{elapsed_ms} ms（{status}）"),
+            json!({"stage":stage,"elapsedMs":elapsed_ms,"success":result.is_ok(),"error":result.as_ref().err()}),
+        );
+        result
     }
 
     fn stopped(&self) -> bool {
@@ -503,7 +521,6 @@ impl Context<'_> {
         let frame = self
             .core
             .capture(&self.job.serial, || self.io_cancelled())?;
-        self.frame = Some(frame.clone());
         if let Some(calibration) = self.root.get("calibration") {
             if !calibration.is_null()
                 && (frame["width"] != calibration["width"]
@@ -515,7 +532,35 @@ impl Context<'_> {
                 ));
             }
         }
+        self.check()?;
+        if self.interrupted() {
+            return Err("截图期间收到暂停或恢复请求，请重新截图".into());
+        }
+        self.frame = Some(frame.clone());
+        *self.shared_frame.lock().map_err(|e| e.to_string())? = Some((self.revision, frame.clone()));
         Ok(frame)
+    }
+    /// 根据节点设置获取屏幕；复用范围限定在当前运行，遵循设备独占和暂停版本。
+    fn screen(&mut self, fresh: bool) -> Result<Value> {
+        if !fresh {
+            let _lease = self.lease()?;
+            let cached = self.shared_frame.lock().map_err(|e| e.to_string())?.clone();
+            if let Some((revision, frame)) = cached {
+                if revision == self.revision && std::path::Path::new(s(&frame, "path")).is_file() {
+                    self.check()?;
+                    if self.interrupted() {
+                        return Err("复用截图期间收到暂停或恢复请求".into());
+                    }
+                    self.log("info", Some(&self.node_id), "复用已有屏幕截图", json!({"frameId":frame["id"],"capturedAt":frame["capturedAt"]}));
+                    self.frame = Some(frame.clone());
+                    return Ok(frame);
+                }
+            }
+            self.log("info", Some(&self.node_id), "没有有效截图缓存，自动获取最新屏幕", json!({}));
+            // 保持设备执行权，避免并行分支同时发现缓存为空而重复补拍。
+            return self.capture();
+        }
+        self.capture()
     }
     fn wait(&self, millis: u64) -> Result<()> {
         let start = Instant::now();
@@ -528,13 +573,13 @@ impl Context<'_> {
         }
         Ok(())
     }
-    fn detect(&mut self, kind: &str, p: &Value) -> Result<Value> {
+    fn detect(&mut self, kind: &str, p: &Value, fresh: bool) -> Result<Value> {
         if kind == "locate" {
-            self.capture()?;
+            self.timed("控件定位前取屏", |context| context.screen(fresh))?;
             let _lease = self.lease()?;
             let io = self.core.io_lock(&self.job.serial)?;
             let _guard = io.lock().map_err(|e| e.to_string())?;
-            let nodes = self.core.adb().ui(&self.job.serial)?;
+            let nodes = self.timed("读取控件树", |context| context.core.adb().ui(&context.job.serial))?;
             drop(_guard);
             let field = match s(p, "field") {
                 "text" => "text",
@@ -563,8 +608,10 @@ impl Context<'_> {
         // 旧范围配置以原最大值作为固定匹配超时，不再随机抽取。
         let timeout = n(p, "timeoutMs", n(p, "timeoutMaxMs", 10000.0)).clamp(0.0, 300000.0) as u64;
         let start = Instant::now();
+        let mut attempt = 0;
         loop {
-            let frame = self.capture()?;
+            attempt += 1;
+            let frame = self.timed(&format!("识别取屏（第 {attempt} 次）"), |context| context.screen(fresh))?;
             if kind == "match" {
                 for id in arr(p, "assetIds") {
                     if let Some(asset) = self.job.assets.get(id.as_str().unwrap_or("")) {
@@ -579,22 +626,24 @@ impl Context<'_> {
                     }
                 }
             }
-            let result = self
-                .core
-                .inspect(&frame, kind, p, Some(&self.job.assets), || {
-                    self.io_cancelled()
-                })?;
+            let label = if kind == "match" { "图片匹配" } else { "文字识别" };
+            let result = self.timed(&format!("{label}（第 {attempt} 次）"), |context| {
+                context.core.inspect(&frame, kind, p, Some(&context.job.assets), || context.io_cancelled())
+            })?;
             self.check()?;
             if self.interrupted() {
                 return Err("识别期间收到暂停或恢复请求，请重新识别".into());
             }
-            if kind != "match"
+            if !fresh
+                || kind != "match"
                 || b(&result, "found")
                 || start.elapsed() >= Duration::from_millis(timeout)
             {
                 return Ok(result);
             }
-            self.wait(n(p, "pollIntervalMs", 1000.0).clamp(100.0, 60000.0) as u64)?;
+            self.timed("未匹配到图片，轮询等待", |context| {
+                context.wait(n(p, "pollIntervalMs", 1000.0).clamp(100.0, 60000.0) as u64)
+            })?;
         }
     }
     fn execute(&mut self, task_id: &str, depth: usize) -> Result<()> {
@@ -649,6 +698,7 @@ impl Context<'_> {
                 json!({"type":node["type"],"taskId":task_id}),
             );
             self.action_sent = false;
+            let node_started = Instant::now();
             let retries = if ["screenshot", "ocr", "locate"].contains(&s(&node, "type")) {
                 n(&node["params"], "retries", 0.0).clamp(0.0, 5.0) as usize
             } else {
@@ -659,7 +709,25 @@ impl Context<'_> {
                 let handled = edges
                     .iter()
                     .any(|e| s(e, "source") == join && s(e, "sourceHandle") == "error");
-                let result = self.parallel(&task, &node, depth, handled);
+                let fresh = node["params"]
+                    .get("freshScreen")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                // 并行入口先更新共享截图，完成后才允许各分支读取缓存。
+                let preparation = if fresh {
+                    self.timed("并行开始前截图", |context| context.screen(true))
+                        .map(|_| ())
+                } else {
+                    Ok(())
+                };
+                if preparation.is_err() && self.interrupted() {
+                    self.check()?;
+                    self.gate(false, &current)?;
+                    entered = true;
+                    continue;
+                }
+                // 截图失败时沿用并行错误出口，不启动分支消费旧画面。
+                let result = preparation.and_then(|_| self.parallel(&task, &node, depth, handled));
                 if let Err(error) = result {
                     self.check()?;
                     if !handled {
@@ -785,8 +853,8 @@ impl Context<'_> {
             self.log(
                 "info",
                 Some(&current),
-                &format!("节点完成 → {exit}"),
-                json!({"variables":self.variables,"taskId":task_id}),
+                &format!("节点完成 → {exit}（总耗时 {} ms）", node_started.elapsed().as_millis()),
+                json!({"variables":self.variables,"taskId":task_id,"elapsedMs":node_started.elapsed().as_millis() as u64}),
             );
             current = edges
                 .iter()
@@ -844,6 +912,7 @@ impl Context<'_> {
                 revision: self.revision,
                 group: Some(group.clone()),
                 frame: None,
+                shared_frame: self.shared_frame.clone(),
                 action_sent: false,
             };
             child.activity("pending")?;
@@ -956,6 +1025,7 @@ impl Context<'_> {
     fn node(&mut self, node: &Value, depth: usize) -> Result<String> {
         let kind = s(node, "type");
         let p = &node["params"];
+        let fresh = p.get("freshScreen").and_then(Value::as_bool).unwrap_or(true);
         let output = if s(p, "output").is_empty() {
             kind
         } else {
@@ -964,7 +1034,7 @@ impl Context<'_> {
         match kind {
             "screenshot" => {
                 self.writes.insert(output.into());
-                let frame = self.capture()?;
+                let frame = self.timed("截图节点取屏", |context| context.screen(fresh))?;
                 let path = self.core.data.join("runs").join(&self.job.id).join(format!(
                     "screen-{}-{}.png",
                     util::id(),
@@ -976,7 +1046,7 @@ impl Context<'_> {
             }
             "match" | "ocr" | "locate" => {
                 self.writes.insert(output.into());
-                let result = self.detect(kind, p)?;
+                let result = self.detect(kind, p, fresh)?;
                 let found = b(&result, "found");
                 self.variables[output] = result.clone();
                 if kind == "ocr" && b(p, "numeric") && (!found || !b(&result, "numericValid")) {
@@ -1004,18 +1074,17 @@ impl Context<'_> {
                                 break minimum + random % span;
                             }
                         };
-                        self.core.log(
-                            &self.job.id,
+                        self.log(
                             "info",
                             Some(s(node, "id")),
                             &format!("动作前等待 {delay} 毫秒"),
                             json!({"delayMs":delay,"delayMinMs":minimum,"delayMaxMs":maximum,"branchId":self.key}),
                         );
                         // 等待期间不占用设备；之后再重新定位，保持暂停和停止可响应。
-                        self.wait(delay)?;
+                        self.timed("动作前延迟等待", |context| context.wait(delay))?;
                     }
                 }
-                let _lease = self.lease()?;
+                let _lease = self.timed("等待设备执行权", |context| context.lease())?;
                 let mut action = p.clone();
                 if ["click", "longPress"].contains(&kind) && p.get("x").is_none() {
                     let target = s(p, "target");
@@ -1024,7 +1093,7 @@ impl Context<'_> {
                         .get(target)
                         .cloned()
                         .ok_or("点击目标缺少识别来源，请先匹配图片或定位控件")?;
-                    let located = self.detect(&locator_kind, &locator_params)?;
+                    let located = self.detect(&locator_kind, &locator_params, fresh)?;
                     if !b(&located, "found") {
                         return Err("点击前重新定位失败，没有发送点击".into());
                     }
@@ -1084,7 +1153,7 @@ impl Context<'_> {
                 } else {
                     // Fixed coordinates must be checked before the first input,
                     // including when this action is the root's first node.
-                    self.capture()?;
+                    self.timed("动作前取屏", |context| context.screen(fresh))?;
                 }
                 if ["click", "longPress", "swipe"].contains(&kind) {
                     let frame = self
@@ -1135,7 +1204,7 @@ impl Context<'_> {
                     return Err("定位期间收到暂停操作，请恢复后重新识别".into());
                 }
                 let io = self.core.io_lock(&self.job.serial)?;
-                let _guard = io.lock().map_err(|e| e.to_string())?;
+                let _guard = self.timed("等待 ADB 通道", |_| io.lock().map_err(|e| e.to_string()))?;
                 self.check()?;
                 if self.interrupted() {
                     return Err("收到暂停请求，操作尚未发送".into());
@@ -1153,11 +1222,15 @@ impl Context<'_> {
                         .map_err(|_| "已达到耗材上限")?;
                 }
                 self.action_sent = true;
-                self.core
-                    .adb()
-                    .execute(Some(&self.job.serial), &args, || self.stopped())?;
+                self.timed("ADB 操作执行", |context| {
+                    context.core.adb().execute(Some(&context.job.serial), &args, || context.stopped())
+                })?;
                 drop(_guard);
-                self.capture()?;
+                if fresh {
+                    self.timed("动作后截图", |context| context.capture())?;
+                } else {
+                    self.log("info", Some(&self.node_id), "复用模式：跳过动作后截图", json!({}));
+                }
             }
             "wait" => self.wait(n(p, "durationMs", 1000.0).clamp(0.0, 3600000.0) as u64)?,
             "setVariable" => {

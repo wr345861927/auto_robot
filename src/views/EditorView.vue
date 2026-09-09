@@ -49,6 +49,7 @@ const draft = ref<TaskDefinition>(clone(app.editorTask || newTask())),
   search = ref(''),
   logBranch = ref(''),
   stepBranch = ref('');
+const clearedLogIds = ref(new Set<string>());
 const { screenToFlowCoordinate, fitView, updateNodeInternals } = useVueFlow('task-editor');
 const activeRun = computed(() =>
   app.runs.find(
@@ -61,12 +62,28 @@ const editorLogs = computed(() =>
   app.logs
     .filter(
       (l) =>
+        !clearedLogIds.value.has(l.id) &&
         (l.data?.taskId === draft.value.id ||
           app.runs.find((r) => r.id === l.runId)?.taskId === draft.value.id) &&
         (!logBranch.value || l.data?.branchId === logBranch.value),
     )
     .slice(-100),
 );
+function clearDebugLogs() {
+  const ids = new Set(clearedLogIds.value);
+  for (const log of app.logs) {
+    if (
+      log.data?.taskId === draft.value.id ||
+      app.runs.find((run) => run.id === log.runId)?.taskId === draft.value.id
+    ) {
+      ids.add(log.id);
+    }
+  }
+  const cachedIds = new Set(app.logs.map((log) => log.id));
+  clearedLogIds.value = new Set([...ids].filter((id) => cachedIds.has(id)));
+  errors.value = [];
+  logBranch.value = '';
+}
 const selectedNode = computed({
   get: () => nodes.value.find((n) => n.id === selectedId.value)?.data as NodeDefinition | undefined,
   set: (v: NodeDefinition | undefined) => {
@@ -182,7 +199,7 @@ function addNode(type: NodeType, position?: { x: number; y: number }) {
       x: 120 + (nodes.value.length % 3) * 260,
       y: 120 + Math.floor(nodes.value.length / 3) * 150,
     },
-    params: clone(meta.defaults),
+    params: { ...clone(meta.defaults), freshScreen: true },
     breakpoint: false,
   };
   nodes.value.push({ id, type: 'automation', position: definition.position, data: definition });
@@ -806,6 +823,12 @@ onUnmounted(() => {
             ><el-button size="small" type="danger" plain @click="control('stop')"
               >停止</el-button
             ></template
+          ><el-button
+            size="small"
+            link
+            title="清空当前任务的调试显示，保留运行历史"
+            @click="clearDebugLogs"
+            >清空日志</el-button
           ><el-button size="small" link @click="fitView({ padding: 0.25 })">适应画布</el-button>
         </div>
       </div>

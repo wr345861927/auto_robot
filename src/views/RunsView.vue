@@ -10,7 +10,9 @@ const app = useAppStore(),
   logs = ref<LogEntry[]>([]),
   drawer = ref(false),
   busy = ref(false),
+  clearingLogs = ref(false),
   branchFilter = ref('');
+let logRequest = 0;
 watch(
   () => app.runs,
   () => {
@@ -32,7 +34,28 @@ async function detail(run: RunRecord) {
   selected.value = run;
   branchFilter.value = '';
   drawer.value = true;
-  logs.value = (await attempt(() => ipc<LogEntry[]>('get_run_logs', { runId: run.id }))) || [];
+  const request = ++logRequest;
+  logs.value = [];
+  const result = await attempt(() => ipc<LogEntry[]>('get_run_logs', { runId: run.id }));
+  if (request === logRequest) logs.value = result || [];
+}
+async function clearLogs() {
+  if (!selected.value || clearingLogs.value) return;
+  const runId = selected.value.id;
+  clearingLogs.value = true;
+  ++logRequest;
+  try {
+    await attempt(async () => {
+      const deletedIds = new Set(await ipc<string[]>('clear_run_logs', { runId }));
+      app.logs = app.logs.filter((log) => !deletedIds.has(log.id));
+      if (selected.value?.id === runId) {
+        logs.value = logs.value.filter((log) => !deletedIds.has(log.id));
+        branchFilter.value = '';
+      }
+    }, '日志已清空');
+  } finally {
+    clearingLogs.value = false;
+  }
 }
 async function control(run: RunRecord, action: string) {
   await attempt(() => ipc('control_run', { runId: run.id, action }));
@@ -176,7 +199,12 @@ const logBranches = computed(() => [
       </el-select>
       <div class="panel-title">
         <h3>节点日志</h3>
-        <el-button link @click="detail(selected)">刷新</el-button>
+        <div>
+          <el-button link :disabled="clearingLogs" @click="detail(selected)">刷新</el-button>
+          <el-button link type="danger" :loading="clearingLogs" @click="clearLogs">
+            清空日志
+          </el-button>
+        </div>
       </div>
       <div class="run-log-list">
         <div v-for="log in liveLogs" :key="log.id" :class="['run-log-item', log.level]">

@@ -252,6 +252,7 @@ pub fn run() {
             commands::stop_all,
             commands::list_runs,
             commands::get_run_logs,
+            commands::clear_run_logs,
             commands::export_task,
             commands::import_task,
             commands::cleanup_history,

@@ -93,6 +93,9 @@ pub fn task_errors(
             errors.push(format!("未知节点类型: {kind}"));
         }
         let p = &node["params"];
+        if p.get("freshScreen").is_some_and(|value| !value.is_boolean()) {
+            errors.push(format!("{}: 获取最新屏幕必须为布尔值", s(node, "label")));
+        }
         if ["click", "longPress", "swipe"].contains(&kind) {
             if let Err(error) = action_delay_range(p) {
                 errors.push(format!("{}: {error}", s(node, "label")));

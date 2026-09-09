@@ -143,6 +143,16 @@ impl Store {
         })
         .collect()
     }
+    pub fn clear_run_logs(&self, run_id: &str) -> Result<Vec<String>> {
+        let conn = self.connection.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare("DELETE FROM logs WHERE run_id=?1 RETURNING id")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([run_id], |r| r.get::<_, String>(0))
+            .map_err(|e| e.to_string())?;
+        rows.map(|r| r.map_err(|e| e.to_string())).collect()
+    }
     pub fn delete_run(&self, id: &str) -> Result<()> {
         let mut conn = self.connection.lock().map_err(|e| e.to_string())?;
         let tx = conn.transaction().map_err(|e| e.to_string())?;

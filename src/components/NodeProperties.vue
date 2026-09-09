@@ -19,6 +19,12 @@ const emit = defineEmits<{
 }>();
 const app = useAppStore();
 const params = computed(() => node.value.params);
+const freshScreen = computed({
+  get: () => params.value.freshScreen !== false,
+  set: (value: boolean) => {
+    params.value.freshScreen = value;
+  },
+});
 const randomPoint = computed({
   get: () => params.value.randomPoint !== false,
   set: (value: boolean) => {
@@ -88,6 +94,19 @@ const scales = computed({
         ><el-checkbox v-model="node.breakpoint">在此节点前暂停（断点）</el-checkbox></el-form-item
       >
       <div class="property-section">节点参数</div>
+      <el-form-item label="获取最新屏幕">
+        <el-switch v-model="freshScreen" active-text="重新截图" inactive-text="复用截图" />
+        <p class="helper">
+          开启：节点需要屏幕时重新截图，动作后也更新截图。关闭：使用本次运行最近的截图，动作后不截图；无可用缓存或暂停恢复后自动补拍。并行分支共享截图缓存。
+        </p>
+        <p v-if="node.type === 'parallel'" class="helper">
+          并行开始开启此选项时，先获取一次最新截图，再启动分支。将分支中的 OCR
+          或图片匹配设为复用截图，即可共同识别这张画面；关闭时入口不截图，由各分支自己的设置决定。
+        </p>
+        <p class="helper">
+          复用模式下图片匹配只检查一次，不轮询旧图。画面变化后，请让下一个需要识别的节点获取最新屏幕。纯逻辑节点不额外截图；控件定位仍读取实时控件树。
+        </p>
+      </el-form-item>
       <el-form-item
         v-if="['screenshot', 'match', 'ocr', 'locate'].includes(node.type)"
         label="结果变量"
@@ -121,22 +140,30 @@ const scales = computed({
           <el-form-item label="匹配超时 / ms"
             ><el-input-number
               v-model="matchTimeout"
+              :disabled="!freshScreen"
               :min="0"
               :max="300000"
               :precision="0"
               controls-position="right"
           /></el-form-item>
         </div>
-        <p class="helper">首次截图识别前开始计时，按固定超时值持续查找图片（1000 毫秒 = 1 秒）。</p>
-        <p class="helper">
+        <p v-if="freshScreen" class="helper">
+          首次截图识别前开始计时，按固定超时值持续查找图片（1000 毫秒 = 1 秒）。
+        </p>
+        <p v-if="freshScreen" class="helper">
           找到图片立即继续，不必等满超时时间；未找到时，在每次识别完成后检查是否超时。截图、识别和轮询等待均计入耗时，实际结束时间可能超过设定值。
         </p>
         <div class="form-two">
           <el-form-item label="轮询 / ms"
-            ><el-input-number v-model="params.pollIntervalMs" :min="100" controls-position="right"
+            ><el-input-number
+              v-model="params.pollIntervalMs"
+              :disabled="!freshScreen"
+              :min="100"
+              controls-position="right"
           /></el-form-item>
         </div>
-        <p class="helper">未找到图片且尚未超时时，等待此间隔后再次截图识别。</p></template
+        <p v-if="freshScreen" class="helper">未找到图片且尚未超时时，等待此间隔后再次截图识别。</p>
+        <p v-else class="helper">复用模式只匹配一次，匹配超时和轮询间隔不生效。</p></template
       >
       <template v-if="node.type === 'ocr'"
         ><el-form-item
@@ -209,7 +236,7 @@ const scales = computed({
         </div>
         <p class="helper">
           两项均留空时立即执行；启用延迟须填写完整范围，最小值不能大于最大值。
-          每次动作开始前随机取一个整数毫秒值，等待结束后再截图或重新定位并执行动作。
+          每次动作开始前随机取一个整数毫秒值，等待结束后按“获取最新屏幕”设置取屏或重新定位并执行动作。
           上下限相同则固定等待，不改变长按或滑动本身的持续时长。
         </p>
       </template>

@@ -240,6 +240,10 @@ pub fn get_run_logs(state: State<'_>, run_id: String) -> Result<Vec<Value>> {
     state.store.logs(&run_id)
 }
 #[tauri::command]
+pub fn clear_run_logs(state: State<'_>, run_id: String) -> Result<Vec<String>> {
+    state.store.clear_run_logs(&run_id)
+}
+#[tauri::command]
 pub async fn export_task(state: State<'_>, task_id: String, path: String) -> Result<()> {
     let core = state.inner().clone();
     blocking(move || archive::export(&core, &task_id, &PathBuf::from(path))).await

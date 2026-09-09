@@ -3,7 +3,7 @@ use super::*;
 
 fn task() -> Value {
     json!({"schemaVersion":1,"id":"parallel-diagnostic","name":"并行诊断","category":"general","entryNodeId":"fork","variables":{"value":0,"after":0},"limits":{"maxDurationSecs":8,"maxSteps":100,"maxConsumables":0},"nodes":[
-        {"id":"fork","type":"parallel","label":"开始","params":{"joinId":"join","output":"result","branches":[{"id":"a","name":"A"},{"id":"b","name":"B"}]}},
+        {"id":"fork","type":"parallel","label":"开始","params":{"freshScreen":false,"joinId":"join","output":"result","branches":[{"id":"a","name":"A"},{"id":"b","name":"B"}]}},
         {"id":"wa","type":"wait","label":"等待 A","params":{"durationMs":350}},
         {"id":"wb","type":"wait","label":"等待 B","params":{"durationMs":350}},
         {"id":"a","type":"setVariable","label":"计算 A","params":{"name":"value","expression":"1"}},
@@ -61,6 +61,7 @@ fn execute(core: &Core, job: &Job) -> (Result<()>, Value) {
         revision: 0,
         group: None,
         frame: None,
+        shared_frame: Arc::new(std::sync::Mutex::new(None)),
         action_sent: false,
     };
     let result = context.execute(&job.task_id, 0);
