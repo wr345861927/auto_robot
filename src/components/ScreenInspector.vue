@@ -143,10 +143,16 @@ const pointStyle = computed(() =>
       }
     : {},
 );
-async function capture() {
+async function capture(fresh = true) {
   if (!props.serial || busy.value || !native) return;
   busy.value = true;
-  const value = await attempt(() => ipc<Frame>('capture_screen', { serial: props.serial }));
+  const value = await attempt(() =>
+    ipc<Frame>('capture_screen', {
+      serial: props.serial,
+      fresh,
+      videoOnly: !fresh && app.settings.screenSource === 'video',
+    }),
+  );
   if (value && value.serial === props.serial) {
     if (frame.value && (frame.value.width !== value.width || frame.value.height !== value.height)) {
       rect.value = undefined;
@@ -169,7 +175,7 @@ watch(
     result.value = undefined;
     uiNodes.value = [];
     auto.value = true;
-    capture();
+    capture(false);
   },
   { immediate: true },
 );
@@ -177,10 +183,13 @@ watch(() => [props.inspectKind, props.inspectParams, props.initialAssetId], load
   immediate: true,
 });
 watch(
-  auto,
-  (value) => {
+  () => [auto.value, app.settings.screenSource, app.settings.previewIntervalMs] as const,
+  ([value]) => {
     if (timer) clearInterval(timer);
-    if (value) timer = setInterval(capture, Math.max(500, app.settings.previewIntervalMs));
+    if (value) {
+      capture(false);
+      timer = setInterval(() => capture(false), Math.max(500, app.settings.previewIntervalMs));
+    }
   },
   { immediate: true },
 );
@@ -249,7 +258,7 @@ function publish(ui?: UiNode) {
 async function manual(type: string, params: Record<string, unknown> = {}) {
   await attempt(async () => {
     await ipc('manual_action', { serial: props.serial, action: { type, ...params } });
-    await capture();
+    await capture(app.settings.screenSource !== 'video');
   });
 }
 async function crop() {
@@ -303,7 +312,7 @@ function selectUi(ui: UiNode) {
   <div class="screen-inspector">
     <div class="screen-toolbar">
       <div class="actions">
-        <el-button size="small" :disabled="!serial" :loading="busy" @click="capture"
+        <el-button size="small" :disabled="!serial" :loading="busy" @click="capture()"
           ><Icon name="refresh" :size="14" />截图</el-button
         ><el-checkbox v-model="auto" :disabled="!serial" size="small">自动刷新</el-checkbox>
       </div>

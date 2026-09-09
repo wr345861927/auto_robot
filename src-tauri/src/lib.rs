@@ -8,6 +8,7 @@ mod parallel;
 mod runtime;
 mod schedule;
 mod storage;
+mod stream;
 mod util;
 mod validation;
 mod vision;
@@ -251,6 +252,7 @@ pub fn run() {
             commands::control_run,
             commands::stop_all,
             commands::list_runs,
+            commands::delete_runs,
             commands::get_run_logs,
             commands::clear_run_logs,
             commands::export_task,

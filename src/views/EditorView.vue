@@ -119,9 +119,18 @@ function load(task: TaskDefinition) {
   history.value = [];
   errors.value = [];
   lastSaved.value = app.tasks.some((t) => t.id === task.id)
-    ? JSON.stringify(app.tasks.find((t) => t.id === task.id))
+    ? taskSnapshot(app.tasks.find((t) => t.id === task.id)!)
     : '';
-  dirty.value = JSON.stringify(serialize()) !== lastSaved.value;
+  dirty.value = taskSnapshot(serialize()) !== lastSaved.value;
+}
+function taskSnapshot(task: TaskDefinition): string {
+  // 对象字段顺序不代表流程修改；递归排序字段，同时保留数组顺序和实际值。
+  return JSON.stringify(task, (_key, value) => {
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      return Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]]));
+    }
+    return value;
+  });
 }
 function serialize(): TaskDefinition {
   return {
@@ -147,7 +156,7 @@ function undo() {
   const remaining = [...history.value];
   load(JSON.parse(previous));
   history.value = remaining;
-  dirty.value = true;
+  dirty.value = taskSnapshot(serialize()) !== lastSaved.value;
 }
 watch(
   () => app.editorTask,
@@ -158,7 +167,7 @@ watch(
 watch(
   [nodes, edges, draft],
   () => {
-    dirty.value = JSON.stringify(serialize()) !== lastSaved.value;
+    dirty.value = taskSnapshot(serialize()) !== lastSaved.value;
     for (const edge of edges.value) {
       const source = nodes.value.find((n) => n.id === edge.source)?.data;
       if (source) edge.label = outletLabel(source, edge.sourceHandle || 'success');
@@ -458,7 +467,7 @@ async function save() {
     const saved = await app.saveTask(task);
     app.editorTask = saved;
     draft.value.updatedAt = saved.updatedAt;
-    lastSaved.value = JSON.stringify(serialize());
+    lastSaved.value = taskSnapshot(serialize());
     dirty.value = false;
     ElMessage.success(native ? '任务已保存' : '草稿已保存在本次浏览器会话中');
   } catch (e) {

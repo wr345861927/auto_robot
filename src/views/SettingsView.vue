@@ -88,13 +88,31 @@ async function saveProfile(serial: string) {
                 clearable
               /><el-button @click="chooseAdb">选择文件</el-button>
             </div></el-form-item
-          ><el-form-item label="屏幕刷新间隔（毫秒）"
+          ><el-form-item label="取屏方式">
+            <el-radio-group v-model="draft.screenSource">
+              <el-radio-button value="screenshot">截图</el-radio-button>
+              <el-radio-button value="video">视频流</el-radio-button>
+            </el-radio-group>
+          </el-form-item>
+          <el-form-item v-if="draft.screenSource === 'video'" label="视频流帧率（FPS）">
+            <el-input-number v-model="draft.streamFps" :min="1" :max="60" :precision="0" />
+            <span class="field-hint"
+              >默认 10 FPS；实际帧率受设备和画面变化影响。帧率越高，采集负载越大。</span
+            >
+          </el-form-item>
+          <p class="helper">
+            节点选择“使用当前画面”时，截图模式使用最新缓存，视频流模式使用最新视频帧。选择“ADB
+            重新截图”始终执行 ADB 截图。节点取屏遇到视频流异常时自动回退；预览自动刷新只读取视频流，异常时提示并停止刷新。
+          </p>
+          <el-form-item label="预览刷新间隔（毫秒）"
             ><el-input-number
               v-model="draft.previewIntervalMs"
               :min="500"
               :max="60000"
               :step="500"
-            /><span class="field-hint">默认 1000 ms，使用静态截图预览。</span></el-form-item
+            /><span class="field-hint"
+              >只影响界面预览刷新，不限制视频流采集帧率。</span
+            ></el-form-item
           ></el-form
         >
       </section>

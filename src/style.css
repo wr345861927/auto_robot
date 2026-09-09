@@ -55,6 +55,17 @@ button svg,
   overflow: auto;
   max-height: 75vh;
 }
+.el-dialog__footer,
+.el-message-box__btns {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
+}
+.el-dialog__footer > .el-button,
+.el-message-box__btns > .el-button {
+  margin-left: 0;
+}
 .el-alert + .el-alert {
   margin-top: 8px;
 }

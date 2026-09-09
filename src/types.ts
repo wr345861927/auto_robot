@@ -97,11 +97,20 @@ export interface ScheduleDefinition {
   lastRunAt?: string;
 }
 export interface Settings {
+  /** 配置格式版本。 */
   schemaVersion?: 1;
+  /** 自定义 ADB 路径，空值使用内置版本。 */
   adbPath: string;
+  /** 预览刷新间隔，单位毫秒。 */
   previewIntervalMs: number;
+  /** 历史记录保留天数。 */
   retentionDays: number;
+  /** 视觉识别进程数。 */
   visionWorkers: number;
+  /** 默认画面来源：按需截图或 scrcpy 视频流。 */
+  screenSource: 'screenshot' | 'video';
+  /** 视频流采集帧率上限。 */
+  streamFps: number;
 }
 export interface RunRecord {
   schemaVersion?: 1;

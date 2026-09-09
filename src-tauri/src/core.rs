@@ -23,6 +23,7 @@ pub struct Core {
     pub resource: PathBuf,
     pub source: PathBuf,
     pub vision: Vision,
+    pub streams: crate::stream::Streams,
     pub frames: Mutex<HashMap<String, Value>>,
     pub controls: Mutex<HashMap<String, Arc<crate::runtime::Control>>>,
     pub queues: Mutex<HashMap<String, VecDeque<crate::runtime::Job>>>,
@@ -44,6 +45,7 @@ impl Core {
         let core = Arc::new(Self {
             store: Store::open(&data.join("auto-robot.sqlite3"))?,
             vision: Vision::new(resource.clone(), source.clone()),
+            streams: crate::stream::Streams::new(resource.clone(), source.clone()),
             data,
             resource,
             source,
@@ -119,9 +121,13 @@ impl Core {
         self.store.put_batch(&batch)
     }
     pub fn settings(&self) -> Value {
-        self.store.get("settings", "app").unwrap_or_else(
-            |_| json!({"adbPath":"","previewIntervalMs":1000,"retentionDays":7,"visionWorkers":2}),
-        )
+        let mut settings = json!({"adbPath":"","previewIntervalMs":1000,"retentionDays":7,"visionWorkers":2,"screenSource":"screenshot","streamFps":10});
+        if let Ok(saved) = self.store.get("settings", "app") {
+            if let Some(values) = saved.as_object() {
+                for (key, value) in values { settings[key] = value.clone(); }
+            }
+        }
+        settings
     }
     pub fn adb(&self) -> Adb {
         let settings = self.settings();
@@ -172,12 +178,50 @@ impl Core {
         if cancelled() {
             return Err("运行已停止".into());
         }
-        let dimensions =
-            image::load_from_memory(&bytes).map_err(|e| format!("截图 PNG 无效: {e}"))?;
+        self.streams.invalidate(serial);
+        self.register_frame(serial, bytes, json!({"source":"adb"}))
+    }
+    pub fn current_screen(&self, serial: &str, cancelled: impl Fn() -> bool) -> Result<Value> {
+        let settings = self.settings();
+        if s(&settings, "screenSource") != "video" { return self.capture(serial, cancelled); }
+        match self.video_screen(serial, &cancelled) {
+            Ok(frame) => Ok(frame),
+            Err(error) => {
+                let mut frame = self.capture(serial, &cancelled)?;
+                frame["fallbackReason"] = json!(error);
+                Ok(frame)
+            }
+        }
+    }
+    /// 预览直接读取视频流；异常交给界面提示，不触发 ADB 补拍。
+    pub fn video_screen(&self, serial: &str, cancelled: impl Fn() -> bool) -> Result<Value> {
+        let settings = self.settings();
+        let result = self.streams.frame(serial, &self.adb().path, n(&settings, "streamFps", 10.0) as u64, &cancelled);
+        if cancelled() { return Err("运行已停止".into()); }
+        let mut metadata = result?;
+        let bytes = base64::engine::general_purpose::STANDARD.decode(s(&metadata, "png"))
+            .map_err(|e| format!("视频帧编码无效: {e}"))?;
+        metadata.as_object_mut().unwrap().remove("png");
+        metadata["source"] = json!("video");
+        self.register_frame(serial, bytes, metadata)
+    }
+    fn register_frame(&self, serial: &str, bytes: Vec<u8>, metadata: Value) -> Result<Value> {
+        // 这里只需要尺寸；避免视频帧刚解码、编码为 PNG 后又在 Rust 中完整解码。
+        let (width, height) = image::ImageReader::with_format(
+            std::io::Cursor::new(&bytes), image::ImageFormat::Png,
+        ).into_dimensions().map_err(|e| format!("截图 PNG 无效: {e}"))?;
+        if width == 0 || height == 0 || width > 16384 || height > 16384 {
+            return Err("屏幕尺寸无效".into());
+        }
         let id = util::id();
         let path = self.data.join("frames").join(format!("{id}.png"));
         fs::write(&path, &bytes).map_err(|e| e.to_string())?;
-        let mut frame = json!({"id":id,"serial":serial,"path":path,"width":dimensions.width(),"height":dimensions.height(),"capturedAt":util::now()});
+        let mut frame = json!({"id":id,"serial":serial,"path":path,"width":width,"height":height,"capturedAt":util::now()});
+        if let Some(metadata) = metadata.as_object() {
+            for key in ["source", "capturedAt", "sequence", "ageMs"] {
+                if let Some(value) = metadata.get(key) { frame[key] = value.clone(); }
+            }
+        }
         {
             let mut frames = self.frames.lock().map_err(|e| e.to_string())?;
             // Retain only paths and dimensions; previews are returned, not cached.
@@ -386,6 +430,32 @@ impl Core {
         self.exiting.store(true, Ordering::SeqCst);
         self.stop_all();
         self.vision.shutdown();
+        self.streams.shutdown();
+    }
+    pub fn delete_runs(&self, run_id: Option<&str>) -> Result<Vec<String>> {
+        let controls = self.controls.lock().map_err(|e| e.to_string())?;
+        let runs: Vec<Value> = self.store.list("run")?.into_iter()
+            .filter(|run| run_id.is_none_or(|id| s(run, "id") == id))
+            .collect();
+        if runs.iter().any(|run| {
+            controls.contains_key(s(run, "id"))
+                || ["queued", "running", "pausing", "paused"].contains(&s(run, "status"))
+        }) {
+            return Err("请先停止任务并等待运行结束，再删除运行记录".into());
+        }
+        let mut deleted = Vec::new();
+        for run in runs {
+            let id = s(&run, "id");
+            // 仅允许删除运行目录下以 UUID 命名的记录目录。
+            uuid::Uuid::parse_str(id).map_err(|_| "运行记录 ID 无效".to_string())?;
+            let path = self.data.join("runs").join(id);
+            if path.is_dir() {
+                fs::remove_dir_all(&path).map_err(|e| e.to_string())?;
+            }
+            self.store.delete_run(id)?;
+            deleted.push(id.to_string());
+        }
+        Ok(deleted)
     }
     pub fn cleanup(&self) -> Result<()> {
         let days = n(&self.settings(), "retentionDays", 7.0).clamp(1.0, 365.0) as i64;

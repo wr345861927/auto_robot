@@ -278,6 +278,7 @@ fn device_loop(core: Arc<Core>, serial: String) {
             json!({"variables":context.variables,"consumables":job.control.shared.consumables.load(Ordering::SeqCst)}),
         );
         core.controls.lock().unwrap().remove(&job.id);
+        core.streams.stop(&job.serial);
     }
 }
 pub fn control(core: &Core, id: &str, action: &str) -> Result<()> {
@@ -510,7 +511,9 @@ impl Context<'_> {
             }
             thread::sleep(Duration::from_millis(30));
         }
-        self.revision = self.job.control.shared.revision.load(Ordering::SeqCst);
+        let revision = self.job.control.shared.revision.load(Ordering::SeqCst);
+        if revision != self.revision { self.core.streams.invalidate(&self.job.serial); }
+        self.revision = revision;
         self.frame = None;
         self.activity("running")?;
         Ok(())
@@ -521,14 +524,18 @@ impl Context<'_> {
         let frame = self
             .core
             .capture(&self.job.serial, || self.io_cancelled())?;
+        self.log("info", Some(&self.node_id), "取屏来源：ADB 截图", json!({"source":"adb","frameId":frame["id"]}));
+        self.accept_frame(frame)
+    }
+    fn accept_frame(&mut self, frame: Value) -> Result<Value> {
         if let Some(calibration) = self.root.get("calibration") {
             if !calibration.is_null()
                 && (frame["width"] != calibration["width"]
                     || frame["height"] != calibration["height"])
             {
                 return Err(format!(
-                    "屏幕尺寸或方向改变（{}×{}），请停止任务并重新校准",
-                    frame["width"], frame["height"]
+                    "屏幕尺寸或方向改变（当前 {}×{}，校准 {}×{}），请停止任务并重新校准",
+                    frame["width"], frame["height"], calibration["width"], calibration["height"]
                 ));
             }
         }
@@ -544,6 +551,15 @@ impl Context<'_> {
     fn screen(&mut self, fresh: bool) -> Result<Value> {
         if !fresh {
             let _lease = self.lease()?;
+            if s(&self.core.settings(), "screenSource") == "video" {
+                let frame = self.core.current_screen(&self.job.serial, || self.io_cancelled())?;
+                if let Some(reason) = frame.get("fallbackReason") {
+                    self.log("warn", Some(&self.node_id), &format!("视频流不可用，已回退 ADB 截图：{}", reason.as_str().unwrap_or("未知原因")), json!({"source":"adb","fallbackReason":reason}));
+                } else {
+                    self.log("info", Some(&self.node_id), &format!("取屏来源：视频流最新帧（帧龄 {} ms）", n(&frame,"ageMs",0.0)), json!({"source":"video","sequence":frame["sequence"],"capturedAt":frame["capturedAt"]}));
+                }
+                return self.accept_frame(frame);
+            }
             let cached = self.shared_frame.lock().map_err(|e| e.to_string())?.clone();
             if let Some((revision, frame)) = cached {
                 if revision == self.revision && std::path::Path::new(s(&frame, "path")).is_file() {
@@ -551,7 +567,7 @@ impl Context<'_> {
                     if self.interrupted() {
                         return Err("复用截图期间收到暂停或恢复请求".into());
                     }
-                    self.log("info", Some(&self.node_id), "复用已有屏幕截图", json!({"frameId":frame["id"],"capturedAt":frame["capturedAt"]}));
+                    self.log("info", Some(&self.node_id), "取屏来源：当前缓存截图", json!({"source":"cache","frameId":frame["id"],"capturedAt":frame["capturedAt"]}));
                     self.frame = Some(frame.clone());
                     return Ok(frame);
                 }
@@ -634,7 +650,7 @@ impl Context<'_> {
             if self.interrupted() {
                 return Err("识别期间收到暂停或恢复请求，请重新识别".into());
             }
-            if !fresh
+            if (!fresh && s(&self.core.settings(), "screenSource") != "video")
                 || kind != "match"
                 || b(&result, "found")
                 || start.elapsed() >= Duration::from_millis(timeout)
@@ -717,6 +733,8 @@ impl Context<'_> {
                 let preparation = if fresh {
                     self.timed("并行开始前截图", |context| context.screen(true))
                         .map(|_| ())
+                } else if s(&self.core.settings(), "screenSource") == "video" {
+                    self.timed("并行开始取当前画面", |context| context.screen(false)).map(|_| ())
                 } else {
                     Ok(())
                 };
@@ -1226,6 +1244,7 @@ impl Context<'_> {
                     context.core.adb().execute(Some(&context.job.serial), &args, || context.stopped())
                 })?;
                 drop(_guard);
+                self.core.streams.invalidate(&self.job.serial);
                 if fresh {
                     self.timed("动作后截图", |context| context.capture())?;
                 } else {

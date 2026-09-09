@@ -34,12 +34,14 @@
       "icons/icon.ico"
     ],
     "externalBin": [
-      "binaries/vision-worker"
+      "binaries/vision-worker",
+      "binaries/stream-worker"
     ],
     "resources": {
       "../resources/presets/": "presets/",
       "../resources/adb/": "adb/",
       "../resources/vision/": "vision/",
+      "../resources/stream/": "stream/",
       "../resources/prerequisites/": "prerequisites/",
       "../resources/licenses/": "licenses/",
       "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",

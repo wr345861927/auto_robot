@@ -3,6 +3,11 @@ dist/
 src-tauri/target/
 .tools/
 .venv/
+.venv-stream/
+stream/build/
+stream/dist/
+stream/__pycache__/
+resources/stream/
 vision/.venv/
 vision/build/
 vision/dist/

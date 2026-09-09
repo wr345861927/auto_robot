@@ -3,6 +3,7 @@ param([switch]$SkipInstall,[switch]$SkipVision)
 if (!$SkipInstall) { Invoke-Npm ci }
 & "$PSScriptRoot\prepare-adb.ps1"
 & "$PSScriptRoot\prepare-prerequisites.ps1"
+& "$PSScriptRoot\build-stream.ps1"
 if (!$SkipVision) { & "$PSScriptRoot\build-vision.ps1" -Prepare }
 Invoke-Npm run typecheck
 Invoke-Npm run build

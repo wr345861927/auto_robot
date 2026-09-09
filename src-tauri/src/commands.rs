@@ -66,9 +66,11 @@ pub async fn disconnect_device(state: State<'_>, serial: String) -> Result<Strin
     .await
 }
 #[tauri::command]
-pub async fn capture_screen(state: State<'_>, serial: String) -> Result<Value> {
+pub async fn capture_screen(state: State<'_>, serial: String, fresh: Option<bool>, video_only: Option<bool>) -> Result<Value> {
     let core = state.inner().clone();
-    blocking(move || core.capture(&serial, || false)).await
+    blocking(move || if video_only.unwrap_or(false) { core.video_screen(&serial, || false) }
+        else if fresh.unwrap_or(true) { core.capture(&serial, || false) }
+        else { core.current_screen(&serial, || false) }).await
 }
 #[tauri::command]
 pub async fn get_ui_tree(state: State<'_>, serial: String) -> Result<Vec<Value>> {
@@ -141,6 +143,12 @@ pub fn save_profile(state: State<'_>, profile: Value) -> Result<()> {
 }
 #[tauri::command]
 pub fn save_settings(state: State<'_>, settings: Value) -> Result<()> {
+    let fps = n(&settings, "streamFps", 10.0);
+    if settings.get("screenSource").is_some_and(|value| ![Some("screenshot"), Some("video")].contains(&value.as_str()))
+        || settings.get("streamFps").is_some_and(|value| !value.is_number())
+        || !fps.is_finite() || fps.fract() != 0.0 || !(1.0..=60.0).contains(&fps) {
+        return Err("取屏方式必须为截图或视频流，帧率必须为 1–60 的整数".into());
+    }
     if !(500.0..=60000.0).contains(&n(&settings, "previewIntervalMs", 1000.0))
         || !(1.0..=365.0).contains(&n(&settings, "retentionDays", 7.0))
         || !(1.0..=2.0).contains(&n(&settings, "visionWorkers", 2.0))
@@ -150,7 +158,9 @@ pub fn save_settings(state: State<'_>, settings: Value) -> Result<()> {
     if !s(&settings, "adbPath").is_empty() && !PathBuf::from(s(&settings, "adbPath")).is_file() {
         return Err("ADB 路径不是现有文件".into());
     }
-    state.store.put("settings", "app", &settings)
+    state.store.put("settings", "app", &settings)?;
+    state.streams.reset();
+    Ok(())
 }
 #[tauri::command]
 pub async fn crop_asset(
@@ -234,6 +244,11 @@ pub fn stop_all(state: State<'_>) {
 #[tauri::command]
 pub fn list_runs(state: State<'_>) -> Result<Vec<Value>> {
     state.store.list("run")
+}
+#[tauri::command]
+pub async fn delete_runs(state: State<'_>, run_id: Option<String>) -> Result<Vec<String>> {
+    let core = state.inner().clone();
+    blocking(move || core.delete_runs(run_id.as_deref())).await
 }
 #[tauri::command]
 pub fn get_run_logs(state: State<'_>, run_id: String) -> Result<Vec<Value>> {

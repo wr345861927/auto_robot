@@ -12,3 +12,7 @@ The application packages local runtimes and models needed for offline operation.
 - Game template JPG files: copied from the user's existing `AutoBotService` resources for this project. No broader redistribution rights are asserted.
 
 The installation includes `licenses/` with collected npm and Rust package notices and an inventory. Python component notices accompany the `vision/` runtime. The project's generated lockfiles and bundled notices are authoritative for the final installed versions. No cloud recognition service is required or configured.
+
+## Screen streaming
+
+The optional video frame source includes scrcpy 3.3.4, PyAV 16.1.0 and its shared FFmpeg libraries, and Pillow 12.3.0. See `stream/THIRD_PARTY_NOTICES.md` in the source tree and `stream/THIRD_PARTY_NOTICES.md`, license metadata and `stream/licenses/` in the installed resources for source links and notices.

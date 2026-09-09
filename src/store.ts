@@ -56,6 +56,8 @@ export const useAppStore = defineStore('app', () => {
     previewIntervalMs: 1000,
     retentionDays: 7,
     visionWorkers: 2,
+    screenSource: 'screenshot',
+    streamFps: 10,
   });
   const connected = computed(() => devices.value.filter((d) => d.state === 'device'));
   const running = computed(() =>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import { ElMessageBox } from 'element-plus';
 import { useAppStore, ipc, attempt } from '../store';
 import { dateText, statusNames, activeStatus } from '../types';
 import type { RunRecord, LogEntry } from '../types';
@@ -11,6 +12,7 @@ const app = useAppStore(),
   drawer = ref(false),
   busy = ref(false),
   clearingLogs = ref(false),
+  deleting = ref(false),
   branchFilter = ref('');
 let logRequest = 0;
 watch(
@@ -60,6 +62,40 @@ async function clearLogs() {
 async function control(run: RunRecord, action: string) {
   await attempt(() => ipc('control_run', { runId: run.id, action }));
 }
+async function deleteRecords(run?: RunRecord) {
+  if (deleting.value) return;
+  deleting.value = true;
+  try {
+    await attempt(
+      async () => {
+        await ElMessageBox.confirm(
+          run
+            ? `删除“${run.taskName}”的这条运行记录及其日志、截图？此操作无法撤销。`
+            : '清空全部运行记录及其日志、截图？包含所有状态筛选下的记录，此操作无法撤销。',
+          run ? '删除运行记录' : '清空记录',
+          { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' },
+        );
+        try {
+          const ids = new Set(await ipc<string[]>('delete_runs', { runId: run?.id ?? null }));
+          app.runs = app.runs.filter((record) => !ids.has(record.id));
+          app.logs = app.logs.filter((log) => !ids.has(log.runId));
+          if (selected.value && ids.has(selected.value.id)) {
+            ++logRequest;
+            drawer.value = false;
+            selected.value = undefined;
+            logs.value = [];
+            branchFilter.value = '';
+          }
+        } finally {
+          await refresh();
+        }
+      },
+      run ? '运行记录已删除' : '运行记录已清空',
+    );
+  } finally {
+    deleting.value = false;
+  }
+}
 const allRunLogs = computed(() => {
   const combined = [...logs.value, ...app.logs.filter((l) => l.runId === selected.value?.id)];
   return [...new Map(combined.map((l) => [l.id, l])).values()];
@@ -82,9 +118,20 @@ const logBranches = computed(() => [
       <h1>运行记录</h1>
       <p>每一次执行都可追溯，从节点日志定位问题。</p>
     </div>
-    <el-button :loading="busy" @click="refresh"
-      ><Icon name="refresh" :size="16" />刷新记录</el-button
-    >
+    <div>
+      <el-button
+        type="danger"
+        plain
+        :loading="deleting"
+        :disabled="!app.runs.length || app.runs.some((run) => activeStatus(run.status))"
+        title="清空全部记录；请先停止正在执行或排队的任务"
+        @click="deleteRecords()"
+        >清空记录</el-button
+      >
+      <el-button :loading="busy" :disabled="deleting" @click="refresh"
+        ><Icon name="refresh" :size="16" />刷新记录</el-button
+      >
+    </div>
   </div>
   <div class="library-toolbar">
     <div class="filter-tabs">
@@ -133,7 +180,7 @@ const logBranches = computed(() => [
         ><template #default="{ row }">{{ dateText(row.startedAt) }}</template></el-table-column
       ><el-table-column label="执行步数" prop="steps" width="100" /><el-table-column
         label="操作"
-        width="180"
+        width="230"
         ><template #default="{ row }"
           ><div @click.stop>
             <el-button
@@ -150,6 +197,13 @@ const logBranches = computed(() => [
               @click="control(row, 'stop')"
               >停止</el-button
             ><el-button link @click="detail(row)">详情</el-button>
+            <el-button
+              link
+              type="danger"
+              :disabled="deleting || activeStatus(row.status)"
+              @click="deleteRecords(row)"
+              >删除</el-button
+            >
           </div></template
         ></el-table-column
       ></el-table
