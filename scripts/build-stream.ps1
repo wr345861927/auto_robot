@@ -28,7 +28,8 @@ foreach ($licenseName in @('COPYING.LGPLv3', 'COPYING.GPLv3', 'LICENSE.md')) {
         Invoke-WebRequest "https://raw.githubusercontent.com/FFmpeg/FFmpeg/n8.0/$licenseName" -OutFile $licenseTarget
     }
 }
-& $streamPython -c 'import json,sys; from av._core import library_meta; from pathlib import Path; Path(sys.argv[1]).write_text(json.dumps(library_meta,indent=2),encoding="utf-8")' (Join-Path $streamLicenseDir 'ffmpeg-build.json')
+# Use Python single quotes so Windows PowerShell preserves them in native arguments.
+& $streamPython -c 'import json,sys; from av._core import library_meta; from pathlib import Path; Path(sys.argv[1]).write_text(json.dumps(library_meta,indent=2),encoding=''utf-8'')' (Join-Path $streamLicenseDir 'ffmpeg-build.json')
 if ($LASTEXITCODE -ne 0) { throw 'Failed to record FFmpeg build metadata' }
 Copy-Item -LiteralPath (Join-Path $projectRoot 'stream\THIRD_PARTY_NOTICES.md') -Destination $streamResources -Force
 & $streamPython -m PyInstaller --noconfirm --distpath (Join-Path $projectRoot 'stream\dist') --workpath (Join-Path $projectRoot 'stream\build') (Join-Path $projectRoot 'stream\worker.spec')
