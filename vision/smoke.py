@@ -1,4 +1,4 @@
-"""Manual packaging smoke: local generated images and an existing task template."""
+"""Manual packaging smoke: local generated images or an explicitly supplied template."""
 
 import argparse
 import json
@@ -28,10 +28,13 @@ def main():
     if arguments.template:
         template = arguments.template.resolve()
     else:
-        candidates = list((ROOT / "resources" / "presets" / "images").rglob("*.jpg"))
-        if not candidates:
-            raise RuntimeError("Supply --template with an actual local template image")
-        template = candidates[0]
+        template = output_dir / "generated-template.png"
+        fixture = Image.new("RGB", (96, 72), "white")
+        fixture_draw = ImageDraw.Draw(fixture)
+        fixture_draw.rectangle((7, 11, 62, 53), fill="navy")
+        fixture_draw.ellipse((42, 23, 88, 67), fill="orange")
+        fixture_draw.line((0, 71, 95, 0), fill="red", width=3)
+        fixture.save(template)
     original = Image.open(template).convert("RGB")
     canvas = Image.new("RGB", (original.width + 220, original.height + 160), (42, 47, 53))
     canvas.paste(original, (83, 67))

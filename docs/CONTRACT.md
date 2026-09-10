@@ -45,7 +45,7 @@ Requests: `{protocolVersion:1,requestId,operation, ...params}` JSONL. Response `
 
 ## Resource layout
 
-Root owns `resources/presets/tasks.json`, `resources/presets/assets.json`, and `resources/presets/images/`. Assets paths in manifest are relative to the presets directory. Rust seeds these into app-data on first launch and uses managed absolute paths afterwards. `resources/adb/` contains bundled Windows platform tools. `resources/vision/` contains frozen support files/models. Executable `src-tauri/binaries/vision-worker-x86_64-pc-windows-msvc.exe`. Root build scripts prepare resources; Tauri bundles them preserving directory layout.
+Task and asset libraries start empty. No starter resources are bundled or seeded. A one-time migration removes legacy preset IDs and their schedules and managed images, preserving independently created/imported content. `resources/adb/` contains bundled Windows platform tools. `resources/vision/` contains frozen support files/models. Executable `src-tauri/binaries/vision-worker-x86_64-pc-windows-msvc.exe`. Root build scripts prepare resources; Tauri bundles them preserving directory layout.
 
 - Match timeout is a fixed `timeoutMs` (0–300000 milliseconds, default 10000). Legacy range parameters fall back to `timeoutMaxMs` when `timeoutMs` is absent; no random match timeout remains. Recognition completion may exceed the timeout.
 - Click `randomPoint` is a boolean option for image and control targets: true selects a random pixel inside the visible target bounds, false clicks the center. Missing values default to true for compatibility. Fixed-coordinate clicks and long presses ignore this option.

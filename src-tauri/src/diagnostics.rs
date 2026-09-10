@@ -11,7 +11,7 @@ pub fn scheduler_check(core: &Arc<Core>) -> util::Result<Value> {
     let missed_id = util::id();
     let now = chrono::Utc::now();
     let schedule = |id: &str, due: chrono::DateTime<chrono::Utc>| {
-        serde_json::json!({"id":id,"taskId":"preset-rally","deviceSerial":"diagnostic-never-run",
+        serde_json::json!({"id":id,"taskId":"diagnostic-never-run","deviceSerial":"diagnostic-never-run",
             "kind":"interval","intervalMinutes":60,"enabled":true,"nextRunAt":due.to_rfc3339()})
     };
     core.store.put(

@@ -60,14 +60,13 @@ fn self_check() -> util::Result<serde_json::Value> {
     let persisted = reopened.get("diagnostic", "reopen")?["marker"] == marker;
     drop(reopened);
     core.store.delete("diagnostic", "reopen")?;
-    let tasks = core.store.list("task")?;
-    let export_task = tasks
-        .iter()
-        .find(|v| util::s(v, "id") == "preset-rally")
-        .or_else(|| tasks.iter().find(|v| util::s(v, "category") == "game"))
-        .ok_or("内置游戏任务缺失")?;
+    let diagnostic_id = util::id();
+    let export_task = json!({"schemaVersion":1,"id":diagnostic_id,"name":"诊断任务",
+        "category":"general","entryNodeId":"end","variables":{},
+        "nodes":[{"id":"end","type":"end","params":{}}],"edges":[]});
+    core.store.put("task", &diagnostic_id, &export_task)?;
     let zip = core.data.join("diagnostic-roundtrip.zip");
-    archive::export(&core, util::s(export_task, "id"), &zip)?;
+    archive::export(&core, &diagnostic_id, &zip)?;
     let before_assets: std::collections::HashSet<String> = core
         .store
         .list("asset")?
@@ -85,6 +84,7 @@ fn self_check() -> util::Result<serde_json::Value> {
             let _ = std::fs::remove_file(util::s(&asset, "path"));
         }
     }
+    core.store.delete("task", &diagnostic_id)?;
     let _ = std::fs::remove_file(zip);
     let schedule_check = diagnostics::scheduler_check(&core)?;
     let report = json!({"ok":persisted&&roundtrip&&expression==true&&worker_error_reported&&worker_recovered&&cancelled_request,"dataDir":core.data,"resourceDir":core.resource,"adbExecutable":core.adb().path,"visionLocations":core.vision.locations()?,"tasks":core.store.list("task")?.len(),"assets":core.store.list("asset")?.len(),"vision":vision,"workerErrorReported":worker_error_reported,"workerRecovered":worker_recovered,"cancelledRequestRejected":cancelled_request,"expression":expression,"persistenceReopen":persisted,"zipRoundtrip":roundtrip,"numericSamples":[util::parse_number("-3.9%"),util::parse_number("+12.9"),util::parse_number("O.9")],"adbVersion":core.adb().text(None,&["version"])?});

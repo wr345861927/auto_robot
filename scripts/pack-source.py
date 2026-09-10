@@ -4,7 +4,7 @@ import zipfile
 
 root = Path(__file__).resolve().parent.parent
 output = root / "artifacts" / "Auto Robot_0.1.0_source.zip"
-roots = ["src", "src-tauri", "scripts", "docs", "vision", "resources/presets", "resources/licenses"]
+roots = ["src", "src-tauri", "scripts", "docs", "vision", "resources/licenses"]
 excluded = {"target", "binaries", "gen", "build", "dist", "__pycache__", ".venv"}
 files = {file for file in root.iterdir() if file.is_file() and file.suffix != ".log"}
 for folder in roots:

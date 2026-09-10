@@ -29,10 +29,6 @@ pub fn arr(v: &Value, key: &str) -> Vec<Value> {
         .cloned()
         .unwrap_or_default()
 }
-pub fn read_json(path: &Path) -> Result<Value> {
-    serde_json::from_slice(&fs::read(path).map_err(|e| format!("读取 {}: {e}", path.display()))?)
-        .map_err(|e| e.to_string())
-}
 pub fn write_json(path: &Path, value: &Value) -> Result<()> {
     fs::write(
         path,

@@ -14,12 +14,10 @@
       report.checks.vueMounted = true;
       report.checks.navigationPages = document.querySelectorAll('.nav-item').length;
       const initial = await invoke('bootstrap');
-      report.checks.seededTasks = initial.tasks.length;
-      report.checks.seededAssets = initial.assets.length;
+      report.checks.initialTasks = initial.tasks.length;
+      report.checks.initialAssets = initial.assets.length;
       report.checks.offlineVisionReady = initial.visionReady;
       report.checks.devices = (await invoke('list_devices')).length;
-      const image = await invoke('asset_image', { id: initial.assets[0].id });
-      report.checks.assetDecoded = image.startsWith('data:image/');
       const task = { schemaVersion: 1, id, name: '诊断任务', description: '原生 IPC 保存验证',
         category: 'general', variables: {}, limits: { maxSteps: 10, maxDurationSecs: 10, maxConsumables: 0 },
         entryNodeId: 'end', nodes: [{ id: 'end', type: 'end', label: '结束', params: {}, position: { x: 0, y: 0 } }], edges: [] };
@@ -33,8 +31,8 @@
       await invoke('delete_task', { id });
       report.checks.deleteRead = !(await invoke('bootstrap')).tasks.some(item => item.id === id);
       report.ok = report.checks.vueMounted && report.checks.navigationPages === 6
-        && report.checks.seededTasks === 15 && report.checks.seededAssets === 29
-        && report.checks.offlineVisionReady && report.checks.assetDecoded
+        && report.checks.initialTasks === 0 && report.checks.initialAssets === 0
+        && report.checks.offlineVisionReady
         && report.checks.saveRead && report.checks.disabledSchedule && report.checks.deleteRead;
     } catch (error) {
       report.error = String(error);

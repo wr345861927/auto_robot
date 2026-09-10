@@ -58,9 +58,7 @@ impl Core {
             app: Mutex::new(None),
             exiting: AtomicBool::new(false),
         });
-        if core.store.get("meta", "seeded").is_err() {
-            core.seed()?;
-        }
+        core.remove_legacy_presets()?;
         for mut run in core.store.list("run")? {
             if ["queued", "running", "pausing", "paused"].contains(&s(&run, "status")) {
                 run["status"] = json!("interrupted");
@@ -79,46 +77,87 @@ impl Core {
         core.cleanup()?;
         Ok(core)
     }
-    fn seed(&self) -> Result<()> {
-        let bundled = self.resource.join("presets");
-        let presets = if bundled.is_dir() {
-            bundled
-        } else if cfg!(debug_assertions) {
-            self.source.join("resources/presets")
-        } else {
-            return Err("安装包内置任务资源缺失，请重新安装应用".into());
-        };
-        if !presets.join("tasks.json").is_file() {
-            return Err("内置任务资源缺失：请执行资源准备脚本".into());
+    // 仅清理旧版本固定 ID 的预置内容，不按前缀删除用户数据。
+    fn remove_legacy_presets(&self) -> Result<()> {
+        let mut connection = self.store.connection.lock().map_err(|e| e.to_string())?;
+        let transaction = connection.transaction().map_err(|e| e.to_string())?;
+        let completed: bool = transaction.query_row(
+            "SELECT EXISTS(SELECT 1 FROM documents WHERE kind='meta' AND id='presets-removed-v1')",
+            [], |row| row.get(0),
+        ).map_err(|e| e.to_string())?;
+        if completed {
+            return Ok(());
         }
-        let assets = util::read_json(&presets.join("assets.json"))?;
-        let mut batch = Vec::new();
-        for mut asset in assets.as_array().cloned().unwrap_or_default() {
-            let relative = Path::new(s(&asset, "path"));
-            if relative.is_absolute()
-                || relative
-                    .components()
-                    .any(|c| matches!(c, std::path::Component::ParentDir))
-            {
-                return Err("内置素材路径无效".into());
+        for id in [
+            "preset-close-one",
+            "preset-close-popups",
+            "preset-home",
+            "preset-use-stamina-once",
+            "preset-stamina",
+            "preset-rally-once",
+            "preset-rally",
+            "preset-heal-once",
+            "preset-heal",
+            "preset-refine-once",
+            "preset-refine",
+            "preset-image-click",
+            "preset-inspect",
+            "preset-repeat-body",
+            "preset-repeat"
+        ] {
+            transaction.execute(
+                "DELETE FROM documents WHERE (kind='task' AND id=?1) OR (kind='schedule' AND json_extract(body, '$.taskId')=?1)",
+                [id],
+            ).map_err(|e| e.to_string())?;
+        }
+        for id in [
+            "preset-rally",
+            "preset-close",
+            "preset-close2",
+            "preset-create-rally",
+            "preset-hero",
+            "preset-monster",
+            "preset-monster-selected",
+            "preset-march",
+            "preset-search",
+            "preset-search2",
+            "preset-search-monster",
+            "preset-wilderness",
+            "preset-stamina-prompt",
+            "preset-use",
+            "preset-cancel",
+            "preset-town",
+            "preset-attribute-increase",
+            "preset-replace",
+            "preset-refine",
+            "preset-refine-again",
+            "preset-intel",
+            "preset-heal",
+            "preset-confirm",
+            "preset-help",
+            "preset-already-rallied",
+            "preset-back",
+            "preset-lord-stamina",
+            "preset-claim",
+            "preset-claim-stamina"
+        ] {
+            // 旧版只复制到此固定位置，不使用数据库中的任意文件路径。
+            let path = self.data.join("assets").join(format!("{id}.jpg"));
+            match fs::remove_file(path) {
+                Ok(()) => {},
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+                Err(error) => return Err(error.to_string()),
             }
-            let original = presets.join(relative);
-            let path = self.data.join("assets").join(format!(
-                "{}.{}",
-                s(&asset, "id"),
-                original.extension().unwrap_or_default().to_string_lossy()
-            ));
-            fs::copy(original, &path).map_err(|e| e.to_string())?;
-            asset["path"] = json!(path);
-            asset["calibrated"] = json!(false);
-            batch.push(("asset", s(&asset, "id").into(), asset));
+            transaction.execute("DELETE FROM documents WHERE kind='asset' AND id=?1", [id])
+                .map_err(|e| e.to_string())?;
         }
-        let tasks = util::read_json(&presets.join("tasks.json"))?;
-        for task in tasks.as_array().cloned().unwrap_or_default() {
-            batch.push(("task", s(&task, "id").into(), task));
-        }
-        batch.push(("meta", "seeded".into(), json!({"version":1})));
-        self.store.put_batch(&batch)
+        transaction.execute("DELETE FROM documents WHERE kind='meta' AND id='seeded'", [])
+            .map_err(|e| e.to_string())?;
+        transaction.execute(
+            "INSERT INTO documents(kind,id,body) VALUES ('meta','presets-removed-v1','{\"version\":1}')",
+            [],
+        ).map_err(|e| e.to_string())?;
+        transaction.commit().map_err(|e| e.to_string())
     }
     pub fn settings(&self) -> Value {
         let mut settings = json!({"adbPath":"","previewIntervalMs":1000,"retentionDays":7,"visionWorkers":2,"screenSource":"screenshot","streamFps":10});
