@@ -52,6 +52,8 @@ Task and asset libraries start empty. No starter resources are bundled or seeded
 
 OCR defaultValue: a nonblank string replaces unrecognized/low-confidence text or invalid numeric recognition and routes to success. Numeric mode requires a parseable default. Effective output fields text, number, numericValid and found reflect the fallback; usedDefault indicates substitution, while rawText, confidence and items preserve recognition evidence. Blank/missing defaults preserve existing behavior; device, screenshot and worker errors do not use the fallback.
 
+Numeric parsing accepts one complete token: an optional sign, an integer part whose thousands separators split it into groups of exactly three digits (`-4,560`), an optional decimal part and an optional trailing `%`. Trailing non-alphanumeric decoration appended by OCR, such as a direction arrow in `-4,560 ↓`, is dropped before matching, and `，` counts as a separator. Embedded labels, multiple values, ambiguous grouping (`1,56`), trailing digits and letter look-alikes (`O.9`) still parse to null.
+
 
 ## Structured parallel execution
 

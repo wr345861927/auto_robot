@@ -179,7 +179,7 @@ const scales = computed({
         /></el-form-item>
         <p class="helper">
           未识别到可信文字或无法解析数字时，使用默认值并按成功处理。开启数字解析时须填写数字，支持
-          0、负数、小数和百分比。
+          0、负数、小数、百分比和千位分隔符，末尾非数字符号会自动去除。
         </p>
       </template>
       <template v-if="['match', 'ocr'].includes(node.type)"

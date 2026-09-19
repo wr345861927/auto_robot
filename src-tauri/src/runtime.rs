@@ -533,10 +533,21 @@ impl Context<'_> {
                 && (frame["width"] != calibration["width"]
                     || frame["height"] != calibration["height"])
             {
-                return Err(format!(
-                    "屏幕尺寸或方向改变（当前 {}×{}，校准 {}×{}），请停止任务并重新校准",
-                    frame["width"], frame["height"], calibration["width"], calibration["height"]
-                ));
+                let is_orientation_change = (frame["width"].as_f64().unwrap_or(0.0)
+                    > frame["height"].as_f64().unwrap_or(0.0))
+                    != (calibration["width"].as_f64().unwrap_or(0.0)
+                        > calibration["height"].as_f64().unwrap_or(0.0));
+                if is_orientation_change {
+                    self.log(
+                        "warn",
+                        Some(&self.node_id),
+                        &format!(
+                            "屏幕方向与任务校准不一致（当前 {}×{}，校准 {}×{}），已启用动态自适应模式",
+                            frame["width"], frame["height"], calibration["width"], calibration["height"]
+                        ),
+                        json!({"currentWidth": frame["width"], "currentHeight": frame["height"], "calibWidth": calibration["width"], "calibHeight": calibration["height"]}),
+                    );
+                }
             }
         }
         self.check()?;
@@ -641,23 +652,16 @@ impl Context<'_> {
         loop {
             attempt += 1;
             let frame = self.timed(&format!("识别取屏（第 {attempt} 次）"), |context| context.screen(fresh))?;
-            if kind == "match" {
-                for id in arr(p, "assetIds") {
-                    if let Some(asset) = self.job.assets.get(id.as_str().unwrap_or("")) {
-                        if frame["width"] != asset["referenceWidth"]
-                            || frame["height"] != asset["referenceHeight"]
-                        {
-                            return Err(format!(
-                                "素材「{}」的校准尺寸与设备不一致，请重新验证",
-                                s(asset, "name")
-                            ));
-                        }
-                    }
+            let mut params = p.clone();
+            if let Some(calib) = self.root.get("calibration") {
+                if !calib.is_null() {
+                    params["calibrationWidth"] = calib["width"].clone();
+                    params["calibrationHeight"] = calib["height"].clone();
                 }
             }
             let label = if kind == "match" { "图片匹配" } else { "文字识别" };
             let result = self.timed(&format!("{label}（第 {attempt} 次）"), |context| {
-                context.core.inspect(&frame, kind, p, Some(&context.job.assets), || context.io_cancelled())
+                context.core.inspect(&frame, kind, &params, Some(&context.job.assets), || context.io_cancelled())
             })?;
             self.check()?;
             if self.interrupted() {
@@ -1202,6 +1206,22 @@ impl Context<'_> {
                     } else {
                         &[("x", "y")]
                     };
+                    if let Some(calib) = self.root.get("calibration") {
+                        let calib_w = n(calib, "width", 0.0);
+                        let calib_h = n(calib, "height", 0.0);
+                        let cur_w = n(frame, "width", 0.0);
+                        let cur_h = n(frame, "height", 0.0);
+                        if calib_w > 0.0 && calib_h > 0.0 && cur_w > 0.0 && cur_h > 0.0 && (calib_w != cur_w || calib_h != cur_h) {
+                            for (x_key, y_key) in coordinates {
+                                if let Some(orig_x) = action.get(x_key).and_then(Value::as_f64) {
+                                    action[x_key] = json!((orig_x * cur_w / calib_w).round().clamp(0.0, (cur_w - 1.0).max(0.0)));
+                                }
+                                if let Some(orig_y) = action.get(y_key).and_then(Value::as_f64) {
+                                    action[y_key] = json!((orig_y * cur_h / calib_h).round().clamp(0.0, (cur_h - 1.0).max(0.0)));
+                                }
+                            }
+                        }
+                    }
                     for (x_key, y_key) in coordinates {
                         let x = action
                             .get(x_key)

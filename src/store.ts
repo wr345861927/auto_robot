@@ -33,7 +33,8 @@ export async function attempt<T>(fn: () => Promise<T>, success?: string): Promis
   }
 }
 export const useAppStore = defineStore('app', () => {
-  const drafts = ref<Record<string, TaskDefinition>>({});
+  const drafts = ref<Record<string, TaskDefinition>>({}),
+    draftHistory = ref<Record<string, string[]>>({});
   const page = ref('devices'),
     tasks = ref<TaskDefinition[]>([]),
     assets = ref<AssetDefinition[]>([]),
@@ -158,6 +159,7 @@ export const useAppStore = defineStore('app', () => {
   }
   return {
     drafts,
+    draftHistory,
     page,
     tasks,
     assets,

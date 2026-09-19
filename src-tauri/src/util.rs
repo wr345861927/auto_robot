@@ -93,20 +93,35 @@ pub fn finish_process(
     }
 }
 pub fn parse_number(text: &str) -> Value {
-    let normalized = text
+    let mut normalized = text
         .trim()
         .replace('−', "-")
         .replace('－', "-")
         .replace('＋', "+")
         .replace('％', "%")
-        .replace('．', ".");
-    // Accept one complete numeric token; labels, multiple values, OCR debris and
-    // ambiguous commas must never silently become a decision-making number.
-    let regex = regex::Regex::new(r"\A([+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+))%?\z").unwrap();
+        .replace('．', ".")
+        .replace('，', ",");
+    // OCR often appends a direction arrow after the value. Only that trailing
+    // decoration is dropped, so `-4,560 ↓` still parses while labels such as
+    // `12abc` or `4,560元` continue to reject instead of silently losing text.
+    while let Some(last) = normalized.chars().last() {
+        if last.is_alphanumeric() || ".,%+-".contains(last) {
+            break;
+        }
+        normalized.pop();
+    }
+    // Accept one complete numeric token with strict grouping: thousand separators
+    // must split the integer part into groups of exactly three digits, so labels,
+    // multiple values, OCR debris and ambiguous forms such as `1,56` never
+    // silently become a decision-making number.
+    let regex = regex::Regex::new(
+        r"\A([+-]?(?:(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?|\.[0-9]+))%?\z",
+    )
+    .unwrap();
     let Some(captures) = regex.captures(&normalized) else {
         return Value::Null;
     };
-    match captures[1].parse::<f64>() {
+    match captures[1].replace(',', "").parse::<f64>() {
         Ok(value) if value.is_finite() => json!(value),
         _ => Value::Null,
     }

@@ -29,6 +29,7 @@ function insert(value: string) {
       <button
         v-for="op in ['+', '-', '*', '/', '&&', '||', '(', ')']"
         :key="op"
+        type="button"
         @click="insert(op)"
       >
         {{ op === '&&' ? 'AND' : op === '||' ? 'OR' : op }}

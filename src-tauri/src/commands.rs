@@ -88,6 +88,25 @@ pub async fn manual_action(state: State<'_>, serial: String, action: Value) -> R
     blocking(move || core.manual(&serial, &action)).await
 }
 #[tauri::command]
+pub async fn touch_screen(
+    state: State<'_>,
+    serial: String,
+    action: String,
+    x: f64,
+    y: f64,
+    width: u32,
+    height: u32,
+) -> Result<Value> {
+    let core = state.inner().clone();
+    blocking(move || {
+        core.touch(
+            &serial,
+            &json!({"operation":"touch","action":action,"x":x,"y":y,"width":width,"height":height}),
+        )
+    })
+    .await
+}
+#[tauri::command]
 pub fn validate_task(state: State<'_>, task: Value) -> Result<Vec<String>> {
     let (mut tasks, assets) = validation::maps(&state)?;
     tasks.insert(s(&task, "id").into(), task.clone());

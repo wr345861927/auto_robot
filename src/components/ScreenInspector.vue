@@ -45,6 +45,10 @@ const app = useAppStore(),
   inspectTab = ref('match'),
   controlText = ref('');
 let timer: ReturnType<typeof setInterval> | undefined;
+// 实时操作：手势直接写入视频流控制通道，按顺序发送并合并连续的移动事件。
+let touchQueue: { action: string; x: number; y: number }[] = [],
+  touchBusy = false,
+  touchFailed = false;
 const threshold = ref(0.85),
   scaleText = ref('1'),
   numeric = ref(true),
@@ -143,16 +147,59 @@ const pointStyle = computed(() =>
       }
     : {},
 );
+async function sendTouch(action: string, x: number, y: number) {
+  if (!frame.value) return;
+  try {
+    await ipc('touch_screen', {
+      serial: props.serial,
+      action,
+      x,
+      y,
+      width: frame.value.width,
+      height: frame.value.height,
+    });
+  } catch (error) {
+    // A failed gesture is reported once; dragging continues to be usable.
+    if (!touchFailed) {
+      touchFailed = true;
+      ElMessage.error(String(error));
+    }
+  }
+}
+function drainTouch() {
+  if (touchBusy) return;
+  touchBusy = true;
+  void (async () => {
+    try {
+      while (touchQueue.length) {
+        const item = touchQueue.shift()!;
+        await sendTouch(item.action, item.x, item.y);
+      }
+    } finally {
+      touchBusy = false;
+    }
+  })();
+}
+function pushTouch(action: string, x: number, y: number) {
+  const last = touchQueue[touchQueue.length - 1];
+  // Only the newest move position matters; down and up keep their order.
+  if (action === 'move' && last?.action === 'move') {
+    last.x = x;
+    last.y = y;
+  } else {
+    touchQueue.push({ action, x, y });
+  }
+  drainTouch();
+}
+function releasePointer(e: PointerEvent) {
+  if (imageEl.value?.hasPointerCapture(e.pointerId)) imageEl.value.releasePointerCapture(e.pointerId);
+}
 async function capture(fresh = true) {
   if (!props.serial || busy.value || !native) return;
   busy.value = true;
-  const value = await attempt(() =>
-    ipc<Frame>('capture_screen', {
-      serial: props.serial,
-      fresh,
-      videoOnly: !fresh && app.settings.screenSource === 'video',
-    }),
-  );
+  // 实时操作必须使用视频流：它是唯一具备输入控制通道的低延迟来源。
+  const videoOnly = !fresh && (app.settings.screenSource === 'video' || mode.value === 'operate');
+  const value = await attempt(() => ipc<Frame>('capture_screen', { serial: props.serial, fresh, videoOnly }));
   if (value && value.serial === props.serial) {
     if (frame.value && (frame.value.width !== value.width || frame.value.height !== value.height)) {
       rect.value = undefined;
@@ -182,19 +229,36 @@ watch(
 watch(() => [props.inspectKind, props.inspectParams, props.initialAssetId], loadInspectionParams, {
   immediate: true,
 });
+watch(mode, (value) => {
+  if (value !== 'operate') return;
+  touchQueue = [];
+  touchFailed = false;
+  // Live frames keep the preview in step with the device during operation.
+  auto.value = true;
+  capture(false);
+});
 watch(
   () => [auto.value, app.settings.screenSource, app.settings.previewIntervalMs] as const,
   ([value]) => {
     if (timer) clearInterval(timer);
     if (value) {
       capture(false);
-      timer = setInterval(() => capture(false), Math.max(500, app.settings.previewIntervalMs));
+      timer = setInterval(() => {
+        // A gesture in progress owns the video session; periodic frames would
+        // contend with input delivery and stall the drag.
+        if (mode.value === 'operate' && (drag.value || touchBusy)) return;
+        capture(false);
+      }, Math.max(500, app.settings.previewIntervalMs));
     }
   },
   { immediate: true },
 );
 onUnmounted(() => {
   if (timer) clearInterval(timer);
+  // Never leave the device holding a finger when this panel goes away.
+  if (drag.value && mode.value === 'operate') {
+    pushTouch('cancel', point.value?.x ?? 0, point.value?.y ?? 0);
+  }
 });
 function coords(e: PointerEvent) {
   if (!frame.value || !imageEl.value) return;
@@ -217,6 +281,18 @@ function coords(e: PointerEvent) {
 function down(e: PointerEvent) {
   const p = coords(e);
   if (!p) return;
+  if (mode.value === 'operate') {
+    if (!canOperate.value) {
+      ElMessage.warning('请先暂停此设备正在运行的任务');
+      return;
+    }
+    drag.value = p;
+    point.value = p;
+    touchFailed = false;
+    imageEl.value?.setPointerCapture(e.pointerId);
+    pushTouch('down', p.x, p.y);
+    return;
+  }
   auto.value = false;
   drag.value = p;
   point.value = p;
@@ -228,6 +304,11 @@ function move(e: PointerEvent) {
   if (!drag.value) return;
   const p = coords(e);
   if (!p) return;
+  if (mode.value === 'operate') {
+    point.value = p;
+    pushTouch('move', p.x, p.y);
+    return;
+  }
   if (mode.value === 'rect')
     rect.value = {
       x: Math.min(drag.value.x, p.x),
@@ -241,9 +322,32 @@ function move(e: PointerEvent) {
 }
 function up(e: PointerEvent) {
   if (!drag.value) return;
-  move(e);
+  const p = coords(e);
   drag.value = undefined;
+  releasePointer(e);
+  if (mode.value === 'operate') {
+    if (p) {
+      point.value = p;
+      pushTouch('up', p.x, p.y);
+      // The stream fences the next frame after a gesture, so this refresh shows
+      // the device's reaction to the gesture that just finished. It runs after
+      // the queued events, never interleaved with them.
+      void (async () => {
+        while (touchBusy || touchQueue.length) await new Promise((r) => setTimeout(r, 10));
+        if (mode.value === 'operate' && !drag.value) capture(false);
+      })();
+    }
+    return;
+  }
+  move(e);
   publish();
+}
+function cancel(e: PointerEvent) {
+  if (!drag.value) return;
+  const p = coords(e);
+  drag.value = undefined;
+  releasePointer(e);
+  if (mode.value === 'operate') pushTouch('cancel', p?.x ?? 0, p?.y ?? 0);
 }
 function publish(ui?: UiNode) {
   if (frame.value)
@@ -319,7 +423,8 @@ function selectUi(ui: UiNode) {
       <el-radio-group v-model="mode" size="small"
         ><el-radio-button value="point">坐标</el-radio-button
         ><el-radio-button value="rect">框选</el-radio-button
-        ><el-radio-button value="swipe">滑动</el-radio-button></el-radio-group
+        ><el-radio-button value="swipe">滑动</el-radio-button
+        ><el-radio-button v-if="interactive" value="operate">操作</el-radio-button></el-radio-group
       >
     </div>
     <div class="screen-stage" :class="{ 'has-frame': !!frame }">
@@ -333,6 +438,8 @@ function selectUi(ui: UiNode) {
           @pointerdown="down"
           @pointermove="move"
           @pointerup="up"
+          @pointercancel="cancel"
+          @contextmenu.prevent
         />
         <div v-if="rect" class="selection-rect" :style="rectStyle" />
         <div v-if="point && !rect" class="selection-point" :style="pointStyle" />
@@ -356,6 +463,15 @@ function selectUi(ui: UiNode) {
         ><template v-else-if="point"> · 坐标 {{ point.x }}, {{ point.y }}</template
         ><template v-if="swipe"> → {{ swipe.x2 }}, {{ swipe.y2 }}</template></span
       ><span>{{ new Date(frame.capturedAt).toLocaleTimeString() }}</span>
+    </div>
+    <div v-if="interactive && mode === 'operate'" class="screen-manual">
+      <span class="helper"
+        >在画面上按下并拖动即可实时操作设备，手势直接发送到手机，无需再点击按钮。<template
+          v-if="app.settings.screenSource !== 'video'"
+        >
+          该模式固定使用视频流取屏，请保持设备连接稳定。</template
+        ></span
+      >
     </div>
     <div v-if="interactive" class="screen-manual">
       <el-button size="small" :disabled="!canOperate" @click="manual('key', { code: 'BACK' })"

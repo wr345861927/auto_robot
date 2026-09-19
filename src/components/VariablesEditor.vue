@@ -100,7 +100,7 @@ defineExpose({
           controls-position="right"
         /><el-input v-else v-model="row.value" placeholder="变量值" />
       </div>
-      <button class="icon-button" aria-label="删除变量" @click="rows.splice(index, 1)">
+      <button type="button" class="icon-button" aria-label="删除变量" @click="rows.splice(index, 1)">
         <Icon name="trash" :size="15" />
       </button>
     </div>

@@ -5,7 +5,7 @@ import type { Connection } from '@vue-flow/core';
 import { Background } from '@vue-flow/background';
 import { Controls } from '@vue-flow/controls';
 import { MiniMap } from '@vue-flow/minimap';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import { useAppStore, ipc, attempt, native } from '../store';
 import { clone, uid, newTask, nodeMeta, handlesFor, handleLabel, statusNames } from '../types';
 import type { TaskDefinition, NodeDefinition, NodeType, Frame, Rect, UiNode } from '../types';
@@ -46,6 +46,7 @@ const draft = ref<TaskDefinition>(clone(app.editorTask || newTask())),
   variableJson = ref('{}'),
   dirty = ref(false),
   lastSaved = ref(''),
+  loadBaseline = ref(''),
   search = ref(''),
   logBranch = ref(''),
   stepBranch = ref('');
@@ -84,6 +85,12 @@ function clearDebugLogs() {
   errors.value = [];
   logBranch.value = '';
 }
+// 有存档的任务按存档比对；未存档任务用进入编辑器时的状态，避免空任务也能点“取消”。
+const discardable = computed(() =>
+  app.tasks.some((t) => t.id === draft.value.id)
+    ? dirty.value
+    : taskSnapshot(serialize()) !== loadBaseline.value,
+);
 const selectedNode = computed({
   get: () => nodes.value.find((n) => n.id === selectedId.value)?.data as NodeDefinition | undefined,
   set: (v: NodeDefinition | undefined) => {
@@ -94,7 +101,7 @@ const selectedNode = computed({
 const variableEditor = ref<InstanceType<typeof VariablesEditor>>(),
   calibrating = ref(false);
 const groups = ['感知', '动作', '逻辑'];
-function load(task: TaskDefinition) {
+function applyTask(task: TaskDefinition) {
   draft.value = clone(task);
   nodes.value = task.nodes.map((n) => ({
     id: n.id,
@@ -112,15 +119,23 @@ function load(task: TaskDefinition) {
         e.sourceHandle === 'error' ? '#e5a1a1' : e.sourceHandle === 'false' ? '#c0accf' : '#a3b0c7',
     },
   }));
+  selectedEdge.value = '';
+  if (!nodes.value.some((n) => n.id === selectedId.value)) selectedId.value = '';
+}
+function load(task: TaskDefinition) {
+  applyTask(task);
   selectedId.value = app.editorNodeId;
   taskConfig.value = app.editorShowConfig;
   app.editorNodeId = '';
   app.editorShowConfig = false;
-  history.value = [];
+  // 撤销栈按任务保存在 store 中，切换菜单或进入子流程后返回时仍可继续撤销。
+  history.value = [...(app.draftHistory[task.id] || [])];
   errors.value = [];
   lastSaved.value = app.tasks.some((t) => t.id === task.id)
     ? taskSnapshot(app.tasks.find((t) => t.id === task.id)!)
     : '';
+  // 未存档任务没有存档可比对，用进入编辑器时的状态判断“取消”是否有意义。
+  loadBaseline.value = taskSnapshot(serialize());
   dirty.value = taskSnapshot(serialize()) !== lastSaved.value;
 }
 function taskSnapshot(task: TaskDefinition): string {
@@ -147,16 +162,41 @@ function serialize(): TaskDefinition {
   };
 }
 function checkpoint() {
-  history.value.push(JSON.stringify(serialize()));
+  const snapshot = JSON.stringify(serialize());
+  // 重复状态（例如反复聚焦属性面板）不占用撤销栈，避免撤销看起来没有反应。
+  if (snapshot !== history.value[history.value.length - 1]) history.value.push(snapshot);
   if (history.value.length > 60) history.value.shift();
+  app.draftHistory[draft.value.id] = [...history.value];
 }
 function undo() {
   const previous = history.value.pop();
   if (!previous) return;
+  const taskId = draft.value.id;
   const remaining = [...history.value];
-  load(JSON.parse(previous));
+  applyTask(JSON.parse(previous) as TaskDefinition);
   history.value = remaining;
+  app.draftHistory[taskId] = [...remaining];
+  errors.value = [];
   dirty.value = taskSnapshot(serialize()) !== lastSaved.value;
+}
+async function discard() {
+  const taskId = draft.value.id;
+  const archived = app.tasks.find((t) => t.id === taskId);
+  const restored = clone(archived || app.editorTask || draft.value);
+  try {
+    await ElMessageBox.confirm(
+      archived ? '放弃未保存的更改，恢复为存档中的状态？' : '放弃当前的编辑内容，恢复为本次编辑开始时的状态？',
+      '取消修改',
+      { type: 'warning', confirmButtonText: '取消修改', cancelButtonText: '继续编辑' },
+    );
+  } catch {
+    return;
+  }
+  // 放弃修改同时清空该任务的撤销栈，避免撤销回到已放弃的状态。
+  app.draftHistory[taskId] = [];
+  load(restored);
+  app.drafts[taskId] = serialize();
+  ElMessage.success(archived ? '已恢复为存档中的状态' : '已恢复为编辑开始时的状态');
 }
 watch(
   () => app.editorTask,
@@ -597,6 +637,10 @@ onUnmounted(() => {
             ><Icon name="undo" :size="17" /></el-button></el-tooltip
         ><el-button @click="openConfig"><Icon name="settings" :size="16" />任务设置</el-button
         ><el-button @click="validate">校验</el-button
+        ><el-tooltip content="放弃未保存的更改，恢复为存档中的状态"
+          ><el-button :disabled="!discardable" @click="discard"
+            ><Icon name="close" :size="16" />取消</el-button
+          ></el-tooltip
         ><el-button :loading="saving" @click="save"><Icon name="save" :size="16" />保存</el-button
         ><RunLauncher
           v-if="!dirty && app.tasks.some((t) => t.id === draft.id)"

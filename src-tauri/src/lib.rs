@@ -87,11 +87,12 @@ fn self_check() -> util::Result<serde_json::Value> {
     core.store.delete("task", &diagnostic_id)?;
     let _ = std::fs::remove_file(zip);
     let schedule_check = diagnostics::scheduler_check(&core)?;
-    let report = json!({"ok":persisted&&roundtrip&&expression==true&&worker_error_reported&&worker_recovered&&cancelled_request,"dataDir":core.data,"resourceDir":core.resource,"adbExecutable":core.adb().path,"visionLocations":core.vision.locations()?,"tasks":core.store.list("task")?.len(),"assets":core.store.list("asset")?.len(),"vision":vision,"workerErrorReported":worker_error_reported,"workerRecovered":worker_recovered,"cancelledRequestRejected":cancelled_request,"expression":expression,"persistenceReopen":persisted,"zipRoundtrip":roundtrip,"numericSamples":[util::parse_number("-3.9%"),util::parse_number("+12.9"),util::parse_number("O.9")],"adbVersion":core.adb().text(None,&["version"])?});
+    let report = json!({"ok":persisted&&roundtrip&&expression==true&&worker_error_reported&&worker_recovered&&cancelled_request,"dataDir":core.data,"resourceDir":core.resource,"adbExecutable":core.adb().path,"visionLocations":core.vision.locations()?,"tasks":core.store.list("task")?.len(),"assets":core.store.list("asset")?.len(),"vision":vision,"workerErrorReported":worker_error_reported,"workerRecovered":worker_recovered,"cancelledRequestRejected":cancelled_request,"expression":expression,"persistenceReopen":persisted,"zipRoundtrip":roundtrip,"numericSamples":{"percent":util::parse_number("-3.9%"),"plus":util::parse_number("+12.9"),"letter":util::parse_number("O.9"),"grouped":util::parse_number("-4,560 ↓"),"ambiguousComma":util::parse_number("1,56"),"text":util::parse_number("2026"),"numericSanity":{"ok":util::parse_number("-3.9%")==json!(-3.9)&&util::parse_number("+12.9")==json!(12.9)&&util::parse_number("O.9").is_null()&&util::parse_number("-4,560 ↓")==json!(-4560.0)&&util::parse_number("1,56").is_null()&&util::parse_number("2026")==json!(2026.0)}},"adbVersion":core.adb().text(None,&["version"])?});
     let mut report = report;
     report["scheduling"] = schedule_check;
     report["ok"] = json!(
         report["ok"] == true
+            && report["numericSamples"]["numericSanity"]["ok"] == true
             && report["scheduling"]["deduplicated"] == true
             && report["scheduling"]["missedSkipped"] == true
     );
@@ -236,6 +237,7 @@ pub fn run() {
             commands::capture_screen,
             commands::get_ui_tree,
             commands::manual_action,
+            commands::touch_screen,
             commands::save_task,
             commands::delete_task,
             commands::validate_task,

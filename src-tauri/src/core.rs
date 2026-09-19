@@ -343,6 +343,10 @@ impl Core {
     ) -> Result<Value> {
         let mut request = params.clone();
         request["imagePath"] = frame["path"].clone();
+        let frame_w = n(frame, "width", 0.0);
+        let frame_h = n(frame, "height", 0.0);
+        let mut ref_w = n(params, "calibrationWidth", 0.0);
+        let mut ref_h = n(params, "calibrationHeight", 0.0);
         match kind {
             "match" => {
                 request["operation"] = json!("match_templates");
@@ -353,23 +357,81 @@ impl Core {
                         Some(assets) => assets.get(id).cloned().ok_or("运行素材快照缺失")?,
                         None => self.store.get("asset", id)?,
                     };
+                    let rw = n(&asset, "referenceWidth", 0.0);
+                    let rh = n(&asset, "referenceHeight", 0.0);
+                    if rw > 0.0 && rh > 0.0 && ref_w <= 0.0 {
+                        ref_w = rw;
+                        ref_h = rh;
+                    }
                     templates.push(json!({"id":id,"path":asset["path"]}));
                 }
                 if templates.is_empty() {
                     return Err("请至少选择一张匹配素材".into());
                 }
                 request["templates"] = json!(templates);
+
+                if frame_w > 0.0 && frame_h > 0.0 && ref_w > 0.0 && ref_h > 0.0 {
+                    let frame_min = frame_w.min(frame_h);
+                    let ref_min = ref_w.min(ref_h);
+                    let short_ratio = frame_min / ref_min;
+
+                    let frame_max = frame_w.max(frame_h);
+                    let ref_max = ref_w.max(ref_h);
+                    let long_ratio = frame_max / ref_max;
+
+                    let orig_scales: Vec<f64> = if let Some(arr) = params.get("scales").and_then(Value::as_array) {
+                        arr.iter().filter_map(Value::as_f64).collect()
+                    } else {
+                        vec![1.0]
+                    };
+                    let orig_scales = if orig_scales.is_empty() { vec![1.0] } else { orig_scales };
+
+                    if (short_ratio - 1.0).abs() >= 0.01 || (long_ratio - 1.0).abs() >= 0.01 {
+                        let mut computed_scales = Vec::new();
+                        for &s in &orig_scales {
+                            let center = s * short_ratio;
+                            let mut candidates = vec![center * 0.97, center, center * 1.03];
+                            if (long_ratio - short_ratio).abs() > 0.05 {
+                                candidates.push(s * long_ratio);
+                            }
+                            for c in candidates {
+                                let rounded = (c * 10000.0).round() / 10000.0;
+                                let clamped = rounded.clamp(0.1, 5.0);
+                                if !computed_scales.iter().any(|&existing: &f64| (existing - clamped).abs() < 0.003) {
+                                    computed_scales.push(clamped);
+                                }
+                            }
+                        }
+                        if !computed_scales.is_empty() {
+                            request["scales"] = json!(computed_scales);
+                        }
+                    }
+                }
             }
             "ocr" => request["operation"] = json!("ocr"),
             _ => return Err("识别类型无效".into()),
         };
         if let Some(rect) = params.get("roi") {
             if !rect.is_null() {
-                rect_bounds(
-                    rect,
-                    n(frame, "width", 0.0) as u32,
-                    n(frame, "height", 0.0) as u32,
-                )?;
+                let mut roi = rect.clone();
+                let width = n(frame, "width", 0.0) as u32;
+                let height = n(frame, "height", 0.0) as u32;
+                if ref_w > 0.0 && ref_h > 0.0 && width > 0 && height > 0 && (ref_w != width as f64 || ref_h != height as f64) {
+                    let rx = n(rect, "x", 0.0) * (width as f64) / ref_w;
+                    let ry = n(rect, "y", 0.0) * (height as f64) / ref_h;
+                    let rw = n(rect, "width", 0.0) * (width as f64) / ref_w;
+                    let rh = n(rect, "height", 0.0) * (height as f64) / ref_h;
+                    let x = (rx.round() as u32).min(width.saturating_sub(1));
+                    let y = (ry.round() as u32).min(height.saturating_sub(1));
+                    let w = (rw.round() as u32).max(1).min(width.saturating_sub(x));
+                    let h = (rh.round() as u32).max(1).min(height.saturating_sub(y));
+                    roi["x"] = json!(x);
+                    roi["y"] = json!(y);
+                    roi["width"] = json!(w);
+                    roi["height"] = json!(h);
+                }
+                rect_bounds(&roi, width, height)?;
+                request["roi"] = roi;
             }
         }
         let mut result = self.vision.request(
@@ -420,14 +482,9 @@ impl Core {
         }
         Ok(result)
     }
-    pub fn manual(&self, serial: &str, action: &Value) -> Result<()> {
-        if self.exiting.load(Ordering::SeqCst) {
-            return Err("应用正在退出".into());
-        }
-        let io = self.io_lock(serial)?;
-        let _guard = io.lock().map_err(|e| e.to_string())?;
-        // Check after taking the same lock used by queued task actions, so a
-        // manual command cannot overlap a task that has just resumed.
+    /// Reject manual input while a task owns the device and fence a paused run's
+    /// cached screenshot. Callers must already hold the device I/O lock.
+    fn ensure_manual_allowed(&self, serial: &str) -> Result<()> {
         for run in self.store.list("run")? {
             if s(&run, "deviceSerial") != serial {
                 continue;
@@ -454,9 +511,30 @@ impl Core {
                 }
             }
         }
+        Ok(())
+    }
+    pub fn manual(&self, serial: &str, action: &Value) -> Result<()> {
+        if self.exiting.load(Ordering::SeqCst) {
+            return Err("应用正在退出".into());
+        }
+        let io = self.io_lock(serial)?;
+        let _guard = io.lock().map_err(|e| e.to_string())?;
+        // Check after taking the same lock used by queued task actions, so a
+        // manual command cannot overlap a task that has just resumed.
+        self.ensure_manual_allowed(serial)?;
         self.adb().action(serial, s(action, "type"), action, || {
             self.exiting.load(Ordering::SeqCst)
         })
+    }
+    /// 预览手势直接写入 scrcpy 控制通道，不经过 ADB `input`，因此可以实时连续发送。
+    pub fn touch(&self, serial: &str, request: &Value) -> Result<Value> {
+        if self.exiting.load(Ordering::SeqCst) {
+            return Err("应用正在退出".into());
+        }
+        let io = self.io_lock(serial)?;
+        let _guard = io.lock().map_err(|e| e.to_string())?;
+        self.ensure_manual_allowed(serial)?;
+        self.streams.touch(serial, request.clone())
     }
     pub fn stop_all(&self) {
         if let Ok(controls) = self.controls.lock() {

@@ -20,6 +20,9 @@ from PIL import Image
 
 VERSION = "3.3.4"
 MAX_PACKET = 32 * 1024 * 1024
+CONTROL_TYPE_TOUCH = 2
+TOUCH_ACTIONS = {"down": 0, "up": 1, "move": 2, "cancel": 3}
+TOUCH_POINTER_FINGER = -2  # scrcpy pointer id for a generic finger
 
 
 def trace(event, **details):
@@ -36,6 +39,13 @@ def video_size(size):
     major &= ~7
     minor = min((minor + 4) & ~7, major)
     return (minor, major) if portrait else (major, minor)
+
+
+def touch_message(action, x, y, size, pressure):
+    """Serialize one scrcpy CONTROL_MSG_TYPE_INJECT_TOUCH_EVENT (32 bytes)."""
+    width, height = size
+    return (struct.pack(">BBqiiHHHii", CONTROL_TYPE_TOUCH, action, TOUCH_POINTER_FINGER,
+                        x, y, width, height, min(0xFFFF, int(pressure * 65536)), 0, 0))
 
 
 def read_exact(connection, size):
@@ -77,6 +87,7 @@ class Stream:
         self.minimum_sequence = 0
         self.error = None
         self.connection = None
+        self.control = None
         self.process = None
         self.port = None
         self.remote = "/data/local/tmp/auto-robot-scrcpy-" + secrets.token_hex(8) + ".jar"
@@ -108,7 +119,10 @@ class Stream:
             self.process = subprocess.Popen(self.command(
                 "shell", "CLASSPATH=" + self.remote, "app_process", "/",
                 "com.genymobile.scrcpy.Server", VERSION, "scid=" + scid,
-                "tunnel_forward=true", "audio=false", "control=false", "cleanup=true",
+                "tunnel_forward=true", "audio=false", "control=true",
+                # Device messages (clipboard) are never consumed here, so keep
+                # the control socket write-only.
+                "clipboard_autosync=false", "cleanup=true",
                 "power_on=false", "video_codec=h264", "max_size=0",
                 "video_bit_rate=8000000", "max_fps=" + str(self.args.fps),
                 "send_device_meta=false", "send_dummy_byte=true", "send_codec_meta=true",
@@ -139,6 +153,7 @@ class Stream:
             if self.stop.is_set():
                 return
             self.connection.settimeout(5)
+            self.connect_control()
             trace("handshake_ready")
             codec, width, height = struct.unpack(">III", read_exact(self.connection, 12))
             if codec != 0x68323634 or not (0 < width <= 16384 and 0 < height <= 16384):
@@ -165,6 +180,55 @@ class Stream:
         finally:
             self.cleanup()
 
+    def connect_control(self):
+        # tunnel_forward: the server accepts video and then control before it
+        # starts encoding, so control must be connected before the header read.
+        deadline = time.monotonic() + 8
+        while not self.stop.is_set():
+            try:
+                self.control = socket.create_connection(("127.0.0.1", self.port), timeout=0.5)
+                trace("control_ready")
+                return
+            except OSError:
+                if time.monotonic() > deadline or self.process.poll() is not None:
+                    raise RuntimeError("scrcpy 控制通道未就绪：" + " / ".join(self.server_log))
+                self.stop.wait(0.05)
+        raise RuntimeError("视频流已停止")
+
+    def touch(self, request):
+        """Inject one touch event and report the encoder-space coordinates.
+
+        Coordinates arrive in screen space (the preview frame size) and are
+        converted to the encoder video space, which is the space the server
+        maps back to device coordinates. A stale preview size is rejected.
+        """
+        action = TOUCH_ACTIONS.get(str(request.get("action")))
+        if action is None:
+            raise ValueError("触摸动作无效")
+        if not self.screen_size:
+            raise RuntimeError("视频流尺寸尚未就绪")
+        if not self.control:
+            raise RuntimeError("视频流未提供控制通道")
+        screen = self.screen_size
+        space = (int(request.get("width", 0)), int(request.get("height", 0)))
+        if space != screen:
+            raise ValueError(
+                "预览画面尺寸已变化（预览 %d×%d，当前 %d×%d），请刷新预览后重试"
+                % (space[0], space[1], screen[0], screen[1]))
+        video = video_size(screen)
+        x = min(max(round(float(request.get("x", 0)) * video[0] / screen[0]), 0), video[0] - 1)
+        y = min(max(round(float(request.get("y", 0)) * video[1] / screen[1]), 0), video[1] - 1)
+        pressure = 0.0 if action == TOUCH_ACTIONS["up"] else 1.0
+        try:
+            self.control.sendall(touch_message(action, x, y, video, pressure))
+        except OSError as error:
+            raise RuntimeError("控制通道写入失败：%s" % error)
+        if action != TOUCH_ACTIONS["move"]:
+            # The next preview frame must come from after this gesture.
+            with self.condition:
+                self.minimum_sequence = self.sequence + 1
+        return {"x": x, "y": y, "width": video[0], "height": video[1]}
+
     def read_screen_size(self):
         # Capture once per stream start, not per video frame. This also respects
         # Android resolution overrides and the current screen orientation.
@@ -180,6 +244,11 @@ class Stream:
         return width, height
 
     def cleanup(self):
+        if self.control:
+            try:
+                self.control.close()
+            except OSError:
+                pass
         if self.connection:
             try:
                 self.connection.close()
@@ -265,11 +334,36 @@ def main():
         parser.error("fps must be 1..60")
     stream = Stream(args)
     requests = queue.Queue()
+    output = threading.Lock()
+
+    def respond(response):
+        # Touch requests answer from the reader thread, so stdout is shared.
+        with output:
+            trace("response_ready", requestId=response.get("requestId"), ok=response.get("ok"))
+            print(json.dumps(response, ensure_ascii=False), flush=True)
+            trace("response_sent", requestId=response.get("requestId"))
+
     def read_requests():
         for line in sys.stdin:
+            try:
+                request = json.loads(line)
+            except ValueError:
+                requests.put(line)  # Report malformed input through the main loop.
+                continue
+            if isinstance(request, dict) and request.get("operation") == "touch":
+                # Answer immediately: a queued frame request must not delay input.
+                trace("request_received", requestId=request.get("requestId"), operation="touch")
+                try:
+                    result = stream.touch(request)
+                except Exception as error:
+                    respond({"requestId": request.get("requestId"), "ok": False, "error": str(error)})
+                else:
+                    respond({"requestId": request.get("requestId"), "ok": True, "result": result})
+                continue
             requests.put(line)
         stream.close()
         requests.put(None)
+
     threading.Thread(target=read_requests, daemon=True).start()
     try:
         while not stream.stop.is_set():
@@ -293,9 +387,7 @@ def main():
                 response = {"requestId": request.get("requestId"), "ok": True, "result": result}
             except Exception as error:
                 response = {"requestId": request.get("requestId"), "ok": False, "error": str(error)}
-            trace("response_ready", requestId=request.get("requestId"), ok=response["ok"])
-            print(json.dumps(response, ensure_ascii=False), flush=True)
-            trace("response_sent", requestId=request.get("requestId"))
+            respond(response)
     finally:
         stream.close()
         stream.thread.join(timeout=10)

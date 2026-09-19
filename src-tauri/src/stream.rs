@@ -78,6 +78,47 @@ mod tests {
             frame["sequence"], frame["width"], frame["height"]
         );
     }
+
+    /// Requires an explicitly selected device. Injects one short tap near the
+    /// bottom of the screen, then proves the session still delivers frames.
+    #[test]
+    #[ignore = "requires an explicitly selected connected Android device"]
+    fn live_touch_injection() {
+        let serial =
+            std::env::var("AUTO_ROBOT_STREAM_DEVICE").expect("set AUTO_ROBOT_STREAM_DEVICE");
+        let source = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        let adb = source.join("resources/adb/adb.exe");
+        let streams = Streams::new(source.join("resources"), source.clone());
+        let result = (|| -> Result<()> {
+            let frame = streams.frame(&serial, &adb, 15, || false)?;
+            let width = frame["width"].as_u64().unwrap();
+            let height = frame["height"].as_u64().unwrap();
+            let point = json!({"operation":"touch","action":"down",
+                "x":width / 2,"y":height * 3 / 4,"width":width,"height":height});
+            let down = streams.touch(&serial, point)?;
+            assert_eq!(down["width"].as_u64().unwrap(), width);
+            let up = streams.touch(
+                &serial,
+                json!({"operation":"touch","action":"up",
+                    "x":width / 2,"y":height * 3 / 4,"width":width,"height":height}),
+            )?;
+            eprintln!("live touch: down={down} up={up}");
+            // A wrong preview size must be rejected, not injected elsewhere.
+            let stale = streams.touch(
+                &serial,
+                json!({"operation":"touch","action":"down","x":1,"y":1,"width":720,"height":1280}),
+            );
+            assert!(stale.is_err(), "stale preview size was accepted");
+            let after = streams.frame(&serial, &adb, 15, || false)?;
+            assert!(after["width"].as_u64().unwrap() > 0);
+            Ok(())
+        })();
+        streams.shutdown();
+        result.expect("live touch injection");
+    }
 }
 
 struct Worker {
@@ -216,6 +257,7 @@ impl Streams {
     fn exchange(
         worker: &mut Worker,
         request: Value,
+        timeout: Duration,
         cancelled: impl Fn() -> bool,
     ) -> Result<Value> {
         let id = util::id();
@@ -233,7 +275,7 @@ impl Streams {
             "sent",
             json!({"id":id,"elapsedMs":started.elapsed().as_millis()}),
         );
-        let deadline = Instant::now() + Duration::from_secs(13);
+        let deadline = Instant::now() + timeout;
         loop {
             if cancelled() {
                 return Err("视频取屏已取消".into());
@@ -333,6 +375,7 @@ impl Streams {
             Self::exchange(
                 slot.worker.as_mut().unwrap(),
                 json!({"operation":"frame","timeoutMs":if restart { 12000 } else { 3000 }}),
+                Duration::from_secs(13),
                 &cancelled,
             )
         })();
@@ -348,6 +391,57 @@ impl Streams {
         }
         result
     }
+    /// Inject one touch event into the live video session.
+    ///
+    /// Input is answered by the helper's request reader, not by its frame loop,
+    /// so it never spawns or restarts a session. The session slot is shared with
+    /// frame requests, so a concurrent frame is waited for briefly instead of
+    /// failing an in-progress drag.
+    pub fn touch(&self, serial: &str, request: Value) -> Result<Value> {
+        if self.exiting.load(Ordering::SeqCst) {
+            return Err("应用正在退出".into());
+        }
+        let slot = self
+            .slots
+            .lock()
+            .map_err(|e| e.to_string())?
+            .entry(serial.into())
+            .or_default()
+            .clone();
+        let deadline = Instant::now() + Duration::from_millis(600);
+        let mut slot = loop {
+            if self.exiting.load(Ordering::SeqCst) {
+                return Err("应用正在退出".into());
+            }
+            match slot.try_lock() {
+                Ok(slot) => break slot,
+                Err(std::sync::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                    thread::sleep(Duration::from_millis(5))
+                }
+                Err(std::sync::TryLockError::WouldBlock) => {
+                    return Err("视频流正忙，请稍后重试".into())
+                }
+                Err(e) => return Err(e.to_string()),
+            }
+        };
+        let dead = match slot.worker.as_mut() {
+            Some(worker) => match worker.child.as_mut() {
+                Some(child) => child.try_wait().map_err(|e| e.to_string())?.is_some(),
+                None => true,
+            },
+            None => return Err("视频流未就绪，请等待预览刷新后重试".into()),
+        };
+        if dead {
+            slot.worker = None;
+            return Err("视频流已退出，请等待预览重新连接".into());
+        }
+        Self::exchange(
+            slot.worker.as_mut().unwrap(),
+            request,
+            Duration::from_secs(4),
+            || self.exiting.load(Ordering::SeqCst),
+        )
+    }
     pub fn invalidate(&self, serial: &str) {
         let slot = self
             .slots
@@ -357,9 +451,12 @@ impl Streams {
         if let Some(slot) = slot {
             if let Ok(mut slot) = slot.lock() {
                 if let Some(worker) = slot.worker.as_mut() {
-                    if Self::exchange(worker, json!({"operation":"invalidate"}), || {
-                        self.exiting.load(Ordering::SeqCst)
-                    })
+                    if Self::exchange(
+                        worker,
+                        json!({"operation":"invalidate"}),
+                        Duration::from_secs(13),
+                        || self.exiting.load(Ordering::SeqCst),
+                    )
                     .is_err()
                     {
                         slot.worker = None;
