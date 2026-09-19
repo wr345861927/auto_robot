@@ -112,7 +112,7 @@ async function remove(asset: AssetDefinition) {
           <span class="asset-status" :class="asset.calibrated ? 'ready' : 'pending'"
             ><span class="status-dot" :class="asset.calibrated ? 'good' : 'warning'" />{{
               asset.calibrated
-                ? `已验证 · ${asset.referenceWidth}×${asset.referenceHeight}`
+                ? `${asset.importedAt ? '来自任务包 · 参考' : '已验证 · '}${asset.referenceWidth}×${asset.referenceHeight}`
                 : '待校准'
             }}</span
           ><button class="icon-button" aria-label="删除素材" @click="remove(asset)">
@@ -133,7 +133,7 @@ async function remove(asset: AssetDefinition) {
     <div>
       <b>先验证，再运行</b>
       <p>
-        截取图片后，在截图调试中执行匹配验证。成功后会记录设备分辨率，旧素材不会被自动推测校准尺寸。
+        截取图片后，在截图调试中执行匹配验证。成功后会记录设备分辨率，旧素材不会被自动推测校准尺寸。任务包导入的素材沿用导出方校准，与当前设备分辨率不一致时请在设备上重新验证。
       </p>
     </div>
   </div>

@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { useAppStore, ipc, attempt } from '../store';
 import type { TaskDefinition } from '../types';
+import { referencedAssets } from '../calibration';
 import Icon from './Icon.vue';
 const props = defineProps<{ task: TaskDefinition }>();
 const app = useAppStore(),
@@ -11,6 +12,35 @@ const app = useAppStore(),
   stepMode = ref(false);
 const errors = ref<string[]>([]);
 const devices = computed(() => app.connected);
+const device = computed(() => devices.value.find((d) => d.serial === serial.value));
+const resolutionWarnings = computed(() => {
+  const calibration = props.task.calibration;
+  if (!calibration || !calibration.width || !calibration.height) return [];
+  const label = (w?: number, h?: number) => (w && h ? `${w}×${h}` : '未知');
+  const warnings: string[] = [];
+  const target = device.value;
+  if (
+    target?.width &&
+    target.height &&
+    (target.width !== calibration.width || target.height !== calibration.height)
+  ) {
+    warnings.push(
+      `目标设备分辨率 ${label(target.width, target.height)} 与任务校准 ${label(calibration.width, calibration.height)} 不一致，坐标与识别区域会按比例换算；建议在相同分辨率的设备上重新校准。`,
+    );
+  }
+  const mismatched = referencedAssets(props.task, app.tasks, app.assets).assets.filter(
+    (a) =>
+      !!a.referenceWidth &&
+      !!a.referenceHeight &&
+      (a.referenceWidth !== calibration.width || a.referenceHeight !== calibration.height),
+  );
+  if (mismatched.length) {
+    warnings.push(
+      `素材 ${mismatched.map((a) => a.name).join('、')} 的校准分辨率与任务校准 ${label(calibration.width, calibration.height)} 不一致，识别可能失败。`,
+    );
+  }
+  return warnings;
+});
 async function open() {
   serial.value = app.selectedSerial || devices.value[0]?.serial || '';
   visible.value = true;
@@ -50,6 +80,12 @@ async function start() {
     ><el-alert
       v-if="!devices.length"
       title="尚无已授权的设备，请先在设备工作台连接。"
+      :closable="false"
+      type="warning"
+    /><el-alert
+      v-for="(warning, i) in resolutionWarnings"
+      :key="`resolution-${i}`"
+      :title="warning"
       :closable="false"
       type="warning"
     /><el-alert

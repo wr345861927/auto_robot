@@ -69,6 +69,8 @@ export interface AssetDefinition {
   referenceHeight?: number;
   verifiedAt?: string;
   createdAt: string;
+  /** 素材随任务包导入到本机的时间；本机截取或导入图片的素材没有此字段。 */
+  importedAt?: string;
 }
 export interface DeviceInfo {
   serial: string;

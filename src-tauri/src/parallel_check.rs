@@ -83,6 +83,154 @@ fn until(core: &Core, job: &Job, predicate: impl Fn(&Value) -> bool) -> Result<V
     }
 }
 
+/// 校准结论必须能随任务包往返：已校准沿用、未校准保持、无效记录降级。
+fn calibration_roundtrip(core: &Core) -> Result<Value> {
+    let sample = image::RgbaImage::from_pixel(40, 30, image::Rgba([12, 34, 56, 255]));
+    let mut definitions = Vec::new();
+    let mut seeded = Vec::new();
+    for (name, calibrated, reference) in [
+        ("诊断已校准素材", true, Some((1080.0, 2400.0))),
+        ("诊断未校准素材", false, None),
+        ("诊断无效校准素材", true, None),
+    ] {
+        let id = util::id();
+        let path = core.data.join("assets").join(format!("{id}.png"));
+        sample
+            .save_with_format(&path, image::ImageFormat::Png)
+            .map_err(|e| e.to_string())?;
+        let mut asset = json!({
+            "schemaVersion": 1,
+            "id": id,
+            "name": name,
+            "path": path,
+            "width": 40,
+            "height": 30,
+            "calibrated": calibrated,
+            "createdAt": util::now(),
+        });
+        if let Some((width, height)) = reference {
+            asset["referenceWidth"] = json!(width);
+            asset["referenceHeight"] = json!(height);
+            asset["verifiedAt"] = json!("2026-01-01T00:00:00+00:00");
+        }
+        seeded.push(asset.clone());
+        definitions.push(id);
+        core.store.put("asset", s(&asset, "id"), &asset)?;
+    }
+    let task_id = util::id();
+    let task = json!({
+        "schemaVersion": 1,
+        "id": task_id,
+        "name": "校准往返诊断",
+        "category": "general",
+        "entryNodeId": "hit",
+        "variables": {},
+        "limits": {"maxDurationSecs": 60, "maxSteps": 100, "maxConsumables": 0},
+        "nodes": [{
+            "id": "hit",
+            "type": "match",
+            "label": "匹配",
+            "position": {"x": 0, "y": 0},
+            "params": {"assetIds": definitions.clone(), "threshold": 0.85, "timeoutMs": 1000},
+            "breakpoint": false,
+        }],
+        "edges": [],
+    });
+    core.store.put("task", &task_id, &task)?;
+    let archive = core.data.join("calibration-roundtrip.zip");
+    crate::archive::export(core, &task_id, &archive)?;
+    let imported = crate::archive::import(core, &archive)?;
+    let check = (|| -> Result<Value> {
+        let restored = |name: &str| -> Result<Value> {
+            let asset = arr(&imported, "assets")
+                .into_iter()
+                .find(|a| s(a, "name") == name)
+                .ok_or(format!("导入包缺少素材 {name}"))?;
+            if s(&asset, "importedAt").is_empty() {
+                return Err(format!("{name} 缺少导入标记"));
+            }
+            Ok(asset)
+        };
+        let preserved = restored("诊断已校准素材")?;
+        if !b(&preserved, "calibrated")
+            || n(&preserved, "referenceWidth", 0.0) != 1080.0
+            || n(&preserved, "referenceHeight", 0.0) != 2400.0
+            || s(&preserved, "verifiedAt") != "2026-01-01T00:00:00+00:00"
+        {
+            return Err(format!("已校准素材未随包沿用: {preserved}"));
+        }
+        let uncalibrated = restored("诊断未校准素材")?;
+        if b(&uncalibrated, "calibrated")
+            || !s(&uncalibrated, "verifiedAt").is_empty()
+            || uncalibrated.get("referenceWidth").is_some()
+            || uncalibrated.get("referenceHeight").is_some()
+        {
+            return Err(format!("未校准素材未保持未校准: {uncalibrated}"));
+        }
+        let invalid = restored("诊断无效校准素材")?;
+        if b(&invalid, "calibrated")
+            || !s(&invalid, "verifiedAt").is_empty()
+            || invalid.get("referenceWidth").is_some()
+            || invalid.get("referenceHeight").is_some()
+        {
+            return Err(format!("无效校准记录未降级: {invalid}"));
+        }
+        if !seeded.iter().all(|seeded| {
+            arr(&imported, "assets")
+                .iter()
+                .any(|a| s(a, "name") == s(seeded, "name") && s(a, "id") != s(seeded, "id"))
+        }) {
+            return Err("导入素材未使用新的本地 ID".into());
+        }
+        // 导入即通过运行前的素材校验：已校准素材可直接运行，降级素材被拒绝。
+        let imported_map: HashMap<String, Value> = arr(&imported, "assets")
+            .into_iter()
+            .map(|a| (s(&a, "id").to_string(), a))
+            .collect();
+        let ids_named = |name: &str| -> HashSet<String> {
+            imported_map
+                .values()
+                .filter(|a| s(a, "name") == name)
+                .map(|a| s(a, "id").to_string())
+                .collect()
+        };
+        let ready = ids_named("诊断已校准素材");
+        if ready.is_empty() {
+            return Err("导入包缺少已校准素材".into());
+        }
+        crate::runtime::ensure_assets_calibrated(&ready, &imported_map)
+            .map_err(|e| format!("导入的已校准素材未通过运行前校验: {e}"))?;
+        for name in ["诊断未校准素材", "诊断无效校准素材"] {
+            if crate::runtime::ensure_assets_calibrated(&ids_named(name), &imported_map).is_ok() {
+                return Err(format!("{name} 不应通过运行前校验"));
+            }
+        }
+        Ok(
+            json!({"calibrationPreserved":true,"uncalibratedPreserved":true,"invalidCalibrationDowngraded":true,"importedAssetsRunReady":true}),
+        )
+    })();
+    for asset in &seeded {
+        let _ = core.store.delete("asset", s(asset, "id"));
+        let _ = fs::remove_file(s(asset, "path"));
+    }
+    let _ = core.store.delete("task", &task_id);
+    for asset in arr(&imported, "assets") {
+        let _ = core.store.delete("asset", s(&asset, "id"));
+        let _ = fs::remove_file(s(&asset, "path"));
+    }
+    for task in arr(&imported, "tasks") {
+        let _ = core.store.delete("task", s(&task, "id"));
+    }
+    let _ = fs::remove_file(&archive);
+    let calibration = check?;
+    if n(&imported, "verifiedAssetCount", 0.0) != 1.0
+        || n(&imported, "pendingAssetCount", 0.0) != 2.0
+    {
+        return Err(format!("导入回执统计不正确: {imported}"));
+    }
+    Ok(calibration)
+}
+
 pub(super) fn run(core: &Core) -> Result<Value> {
     let base = task();
     let tasks = HashMap::from([(s(&base, "id").into(), base.clone())]);
@@ -306,13 +454,15 @@ pub(super) fn run(core: &Core) -> Result<Value> {
     let archive = core.data.join("parallel-roundtrip.zip");
     crate::archive::export(core, s(&base, "id"), &archive)?;
     let imported = crate::archive::import(core, &archive)?;
-    if imported.len() != 1
-        || imported[0]["nodes"] != base["nodes"]
-        || imported[0]["edges"] != base["edges"]
+    let imported_tasks = arr(&imported, "tasks");
+    if imported_tasks.len() != 1
+        || imported_tasks[0]["nodes"] != base["nodes"]
+        || imported_tasks[0]["edges"] != base["edges"]
     {
         return Err("并行导入导出不一致".into());
     }
+    let calibration = calibration_roundtrip(core)?;
     Ok(
-        json!({"ok":true,"directVariableAccess":true,"nameConflictPreserved":true,"concurrentWaitMs":elapsed,"variableIsolation":true,"joinExactlyOnce":true,"pauseBarrier":true,"selectedBranchStep":true,"resume":true,"errorCancellation":true,"stopPropagation":true,"exclusiveInheritance":true,"invalidGraphsRejected":true,"zipRoundtrip":true,"boundedLoopResults":true,"globalStepBudget":true,"completedBranchesRetained":true}),
+        json!({"ok":true,"directVariableAccess":true,"nameConflictPreserved":true,"concurrentWaitMs":elapsed,"variableIsolation":true,"joinExactlyOnce":true,"pauseBarrier":true,"selectedBranchStep":true,"resume":true,"errorCancellation":true,"stopPropagation":true,"exclusiveInheritance":true,"invalidGraphsRejected":true,"zipRoundtrip":true,"boundedLoopResults":true,"globalStepBudget":true,"completedBranchesRetained":true,"calibrationPreserved":calibration["calibrationPreserved"],"uncalibratedPreserved":calibration["uncalibratedPreserved"],"invalidCalibrationDowngraded":calibration["invalidCalibrationDowngraded"],"importedAssetsRunReady":calibration["importedAssetsRunReady"]}),
     )
 }

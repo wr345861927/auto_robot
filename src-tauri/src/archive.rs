@@ -1,6 +1,6 @@
 use crate::{
     core::Core,
-    util::{self, arr, s, Result},
+    util::{self, arr, b, s, Result},
     validation,
 };
 use serde_json::{json, Value};
@@ -11,6 +11,26 @@ use std::{
     path::Path,
 };
 use zip::{write::SimpleFileOptions, ZipArchive, ZipWriter};
+/// 移除仅本机有意义的素材字段，避免本地状态随任务包扩散。
+fn strip_local_fields(asset: &mut Value) {
+    if let Some(object) = asset.as_object_mut() {
+        object.remove("importedAt");
+    }
+}
+/// 参考分辨率必须为正的有限数值，且不超过截图尺寸上限。
+fn valid_reference(asset: &Value, key: &str) -> bool {
+    asset
+        .get(key)
+        .and_then(Value::as_f64)
+        .is_some_and(|value| value.is_finite() && value > 0.0 && value <= 16384.0)
+}
+/// 只有同时具备成功验证记录和有效参考分辨率时，才沿用任务包内的校准结论。
+fn trusted_calibration(asset: &Value) -> bool {
+    b(asset, "calibrated")
+        && !s(asset, "verifiedAt").trim().is_empty()
+        && valid_reference(asset, "referenceWidth")
+        && valid_reference(asset, "referenceHeight")
+}
 pub fn export(core: &Core, task_id: &str, path: &Path) -> Result<()> {
     let (tasks, assets) = validation::maps(core)?;
     let closure = validation::closure(task_id, &tasks)?;
@@ -35,6 +55,7 @@ pub fn export(core: &Core, task_id: &str, path: &Path) -> Result<()> {
         zip.start_file(&relative, options)
             .map_err(|e| e.to_string())?;
         zip.write_all(&bytes).map_err(|e| e.to_string())?;
+        strip_local_fields(&mut asset);
         asset["path"] = json!(relative);
         asset_values.push(asset);
     }
@@ -50,7 +71,7 @@ pub fn export(core: &Core, task_id: &str, path: &Path) -> Result<()> {
     zip.finish().map_err(|e| e.to_string())?;
     Ok(())
 }
-pub fn import(core: &Core, path: &Path) -> Result<Vec<Value>> {
+pub fn import(core: &Core, path: &Path) -> Result<Value> {
     if fs::metadata(path).map_err(|e| e.to_string())?.len() > 300 * 1024 * 1024 {
         return Err("导入包不能超过 300MB".into());
     }
@@ -138,18 +159,36 @@ pub fn import(core: &Core, path: &Path) -> Result<Vec<Value>> {
     util::mkdir(&stage)?;
     let result = (|| {
         let mut assets = HashMap::new();
+        let mut imported_assets = Vec::new();
+        let mut verified = 0u64;
+        let mut pending = 0u64;
         for mut asset in original_assets {
             let bytes = entries.get(s(&asset, "path")).ok_or("导入包缺少引用图片")?;
             let img = image::load_from_memory(bytes).map_err(|e| format!("导入图片无效: {e}"))?;
             let id = asset_ids.get(s(&asset, "id")).unwrap().clone();
             let file = stage.join(format!("{id}.png"));
+            let target = core.data.join("assets").join(format!("{id}.png"));
             img.save(&file).map_err(|e| e.to_string())?;
             asset["id"] = json!(id);
-            asset["path"] = json!(core.data.join("assets").join(format!("{id}.png")));
+            asset["path"] = json!(target);
             asset["width"] = json!(img.width());
             asset["height"] = json!(img.height());
-            asset["calibrated"] = json!(false);
-            asset.as_object_mut().unwrap().remove("verifiedAt");
+            // 沿用导出方的校准结论；记录不可信时降级，避免绕过运行前的素材校验。
+            if trusted_calibration(&asset) {
+                asset["calibrated"] = json!(true);
+                verified += 1;
+            } else {
+                asset["calibrated"] = json!(false);
+                if let Some(object) = asset.as_object_mut() {
+                    object.remove("referenceWidth");
+                    object.remove("referenceHeight");
+                    object.remove("verifiedAt");
+                }
+                pending += 1;
+            }
+            strip_local_fields(&mut asset);
+            asset["importedAt"] = json!(util::now());
+            imported_assets.push(asset.clone());
             assets.insert(id, asset);
         }
         let mut tasks = HashMap::new();
@@ -200,8 +239,14 @@ pub fn import(core: &Core, path: &Path) -> Result<Vec<Value>> {
             batch.push(("task", id, task));
         }
         core.store.put_batch(&batch)?;
-        Ok(imported)
+        Ok((imported, imported_assets, verified, pending))
     })();
     let _ = fs::remove_dir_all(stage);
-    result
+    let (tasks, assets, verified, pending) = result?;
+    Ok(json!({
+        "tasks": tasks,
+        "assets": assets,
+        "verifiedAssetCount": verified,
+        "pendingAssetCount": pending,
+    }))
 }

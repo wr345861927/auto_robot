@@ -74,8 +74,9 @@ fn self_check() -> util::Result<serde_json::Value> {
         .map(|a| util::s(a, "id").to_string())
         .collect();
     let imported = archive::import(&core, &zip)?;
-    let roundtrip = !imported.is_empty();
-    for task in &imported {
+    let imported_tasks = util::arr(&imported, "tasks");
+    let roundtrip = !imported_tasks.is_empty();
+    for task in &imported_tasks {
         core.store.delete("task", util::s(task, "id"))?;
     }
     for asset in core.store.list("asset")? {

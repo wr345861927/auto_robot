@@ -7,6 +7,41 @@ export interface CalibrationIssue {
   reasons: string[];
 }
 
+export interface ReferencedAssets {
+  /** 任务闭包内被匹配节点引用的素材，按 id 去重。 */
+  assets: AssetDefinition[];
+  /** 指向不存在素材的引用数量，用于提示任务包不完整。 */
+  missing: number;
+}
+
+/** 收集根任务及其引用子流程中用到的素材，供导出提示与运行警告共用。 */
+export function referencedAssets(
+  root: TaskDefinition,
+  tasks: TaskDefinition[],
+  assets: AssetDefinition[],
+): ReferencedAssets {
+  const visited = new Set<string>();
+  const found = new Map<string, AssetDefinition>();
+  let missing = 0;
+  function visit(task: TaskDefinition) {
+    if (visited.has(task.id)) return;
+    visited.add(task.id);
+    for (const node of task.nodes) {
+      for (const id of Array.isArray(node.params.assetIds) ? node.params.assetIds : []) {
+        const asset = assets.find((a) => a.id === id);
+        if (asset) found.set(asset.id, asset);
+        else missing += 1;
+      }
+      if (['subflow', 'loop'].includes(node.type)) {
+        const child = tasks.find((t) => t.id === node.params.taskId);
+        if (child) visit(child);
+      }
+    }
+  }
+  visit(root);
+  return { assets: [...found.values()], missing };
+}
+
 /** 检查根任务及其引用流程，避免循环引用导致无限遍历。 */
 export function calibrationIssues(
   root: TaskDefinition,

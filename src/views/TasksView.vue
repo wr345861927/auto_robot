@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { ElMessageBox } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { useAppStore, ipc, attempt, native } from '../store';
 import { clone, newTask, uid, dateText } from '../types';
-import type { TaskDefinition } from '../types';
+import type { AssetDefinition, TaskDefinition } from '../types';
 import Icon from '../components/Icon.vue';
 import RunLauncher from '../components/RunLauncher.vue';
 import SchedulesPanel from '../components/SchedulesPanel.vue';
-import { calibrationIssues, type CalibrationIssue } from '../calibration';
+import { calibrationIssues, referencedAssets, type CalibrationIssue } from '../calibration';
 const calibrationTask = ref<TaskDefinition | null>(null);
 const app = useAppStore(),
   category = ref('all'),
@@ -49,20 +49,52 @@ async function remove(task: TaskDefinition) {
     app.tasks = app.tasks.filter((t) => t.id !== task.id);
   });
 }
+interface ImportResult {
+  tasks: TaskDefinition[];
+  assets: AssetDefinition[];
+  verifiedAssetCount: number;
+  pendingAssetCount: number;
+}
 async function importBundle() {
   await attempt(async () => {
     const path = await open({
       multiple: false,
       filters: [{ name: '任务包', extensions: ['zip'] }],
     });
-    if (typeof path === 'string') {
-      await ipc('import_task', { path });
-      await app.refresh();
-    }
-  }, '任务包已导入（不会自动运行）');
+    if (typeof path !== 'string') return;
+    const result = await ipc<ImportResult>('import_task', { path });
+    await app.refresh();
+    const summary = `已导入 ${result.tasks.length} 个任务、${result.assets.length} 个素材：${result.verifiedAssetCount} 个直接可用，${result.pendingAssetCount} 个仍需校准（不会自动运行）`;
+    if (result.pendingAssetCount) ElMessage.warning(summary);
+    else ElMessage.success(summary);
+  });
 }
 async function exportBundle(task: TaskDefinition) {
   await attempt(async () => {
+    const referenced = referencedAssets(task, app.tasks, app.assets);
+    const pending = referenced.assets.filter((a) => !a.calibrated || !a.verifiedAt);
+    const warnings = [
+      ...(pending.length
+        ? [
+            `包内 ${referenced.assets.length} 个素材中有 ${pending.length} 个尚未校准：${pending
+              .map((a) => a.name)
+              .join('、')}。对方导入后仍需在自己的设备上校准这些素材。`,
+          ]
+        : []),
+      ...(referenced.missing
+        ? [`有 ${referenced.missing} 处节点引用了不存在的素材，导出包将无法运行。`]
+        : []),
+      ...(task.calibration
+        ? []
+        : ['根任务尚未记录屏幕分辨率，含 OCR 区域或固定坐标的节点在其他设备上无法换算。']),
+    ];
+    if (warnings.length) {
+      await ElMessageBox.confirm(warnings.join('\n'), '导出前检查', {
+        type: 'warning',
+        confirmButtonText: '继续导出',
+        cancelButtonText: '取消',
+      });
+    }
     const path = await save({
       defaultPath: `${task.name}.zip`,
       filters: [{ name: '任务包', extensions: ['zip'] }],
@@ -182,7 +214,7 @@ async function exportBundle(task: TaskDefinition) {
       <Icon name="info" />
       <div>
         <b>任务包包含完整流程和引用素材</b>
-        <p>导入后的游戏素材需先在目标设备上校准。任务由本机执行，无需后端服务。</p>
+        <p>导入包沿用导出方的素材校准，可直接运行；包内未校准的素材仍需在本机验证。</p>
       </div>
     </div></template
   ><SchedulesPanel v-else />

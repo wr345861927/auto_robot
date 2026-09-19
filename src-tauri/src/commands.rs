@@ -283,7 +283,7 @@ pub async fn export_task(state: State<'_>, task_id: String, path: String) -> Res
     blocking(move || archive::export(&core, &task_id, &PathBuf::from(path))).await
 }
 #[tauri::command]
-pub async fn import_task(state: State<'_>, path: String) -> Result<Vec<Value>> {
+pub async fn import_task(state: State<'_>, path: String) -> Result<Value> {
     let core = state.inner().clone();
     blocking(move || archive::import(&core, &PathBuf::from(path))).await
 }

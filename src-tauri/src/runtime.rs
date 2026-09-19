@@ -48,6 +48,23 @@ pub struct Job {
     pub assets: HashMap<String, Value>,
     pub control: Arc<Control>,
 }
+/// 运行前校验：任务闭包内引用的每个素材都必须已校准。
+/// 导入任务包时已按此规则沿用或降级校准记录，这里保持同一判定。
+pub(crate) fn ensure_assets_calibrated(
+    asset_ids: &HashSet<String>,
+    assets: &HashMap<String, Value>,
+) -> Result<()> {
+    for asset_id in asset_ids {
+        let asset = assets.get(asset_id).ok_or("素材不存在")?;
+        if !b(asset, "calibrated") || s(asset, "verifiedAt").is_empty() {
+            return Err(format!(
+                "素材「{}」尚未校准，请在素材库使用真实设备截图验证匹配",
+                s(asset, "name")
+            ));
+        }
+    }
+    Ok(())
+}
 pub fn start(core: &Arc<Core>, task_id: &str, serial: &str, step: bool) -> Result<String> {
     if core.exiting.load(Ordering::SeqCst) {
         return Err("应用正在退出".into());
@@ -78,15 +95,7 @@ pub fn start(core: &Arc<Core>, task_id: &str, serial: &str, step: bool) -> Resul
         }
         tasks.insert(id, task.clone());
     }
-    for asset_id in &asset_ids {
-        let asset = all_assets.get(asset_id).ok_or("素材不存在")?;
-        if !b(asset, "calibrated") || s(asset, "verifiedAt").is_empty() {
-            return Err(format!(
-                "素材「{}」尚未校准，请在素材库使用真实设备截图验证匹配",
-                s(asset, "name")
-            ));
-        }
-    }
+    ensure_assets_calibrated(&asset_ids, &all_assets)?;
     let root = tasks.get(task_id).unwrap();
     for task in tasks.values() {
         if task["calibration"].is_object()
@@ -533,21 +542,21 @@ impl Context<'_> {
                 && (frame["width"] != calibration["width"]
                     || frame["height"] != calibration["height"])
             {
+                // 分辨率不一致时坐标与识别区域按比例换算；任何不一致都记录一次事实，
+                // 便于导入包在不同设备上运行时定位识别偏差。
                 let is_orientation_change = (frame["width"].as_f64().unwrap_or(0.0)
                     > frame["height"].as_f64().unwrap_or(0.0))
                     != (calibration["width"].as_f64().unwrap_or(0.0)
                         > calibration["height"].as_f64().unwrap_or(0.0));
-                if is_orientation_change {
-                    self.log(
-                        "warn",
-                        Some(&self.node_id),
-                        &format!(
-                            "屏幕方向与任务校准不一致（当前 {}×{}，校准 {}×{}），已启用动态自适应模式",
-                            frame["width"], frame["height"], calibration["width"], calibration["height"]
-                        ),
-                        json!({"currentWidth": frame["width"], "currentHeight": frame["height"], "calibWidth": calibration["width"], "calibHeight": calibration["height"]}),
-                    );
-                }
+                self.log(
+                    "warn",
+                    Some(&self.node_id),
+                    &format!(
+                        "屏幕分辨率与任务校准不一致（当前 {}×{}，校准 {}×{}），已按比例换算坐标与识别区域",
+                        frame["width"], frame["height"], calibration["width"], calibration["height"]
+                    ),
+                    json!({"currentWidth": frame["width"], "currentHeight": frame["height"], "calibWidth": calibration["width"], "calibHeight": calibration["height"], "orientationChanged": is_orientation_change}),
+                );
             }
         }
         self.check()?;
