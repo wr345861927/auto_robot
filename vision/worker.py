@@ -140,41 +140,99 @@ class VisionWorker:
         manifest = self.verify_models()
         self.get_engine()
         return {"ready": True, "engine": "rapidocr-onnxruntime-cpu", "modelVersion": manifest["modelVersion"],
-                "operations": ["hello", "match_templates", "ocr", "shutdown"], "offline": True}
+                "operations": ["hello", "match_templates", "ocr", "viewport", "shutdown"], "offline": True}
+
+    def viewport(self, request):
+        image = read_image(request.get("imagePath"))
+        height, width = image.shape[:2]
+        # Opt-in: only contiguous near-black rows/columns spanning the whole image.
+        # This does not claim to identify Android system bars or arbitrary app panels.
+        dark = image.max(axis=2) <= 8
+        rows = dark.mean(axis=1) >= 0.999
+        cols = dark.mean(axis=0) >= 0.999
+        def edges(flags):
+            indices = np.flatnonzero(~flags)
+            if not len(indices):
+                raise ValueError("当前画面全黑，无法确定显示区域")
+            return int(indices[0]), int(indices[-1]) + 1
+        top, bottom = edges(rows)
+        left, right = edges(cols)
+        if right-left < width*0.5 or bottom-top < height*0.5:
+            raise ValueError("黑边占比异常，无法可靠确定显示区域")
+        return {"bounds": {"x": left, "y": top, "width": right-left, "height": bottom-top},
+                "detected": top > 0 or left > 0 or bottom < height or right < width}
 
     def match_templates(self, request):
         source, offset_x, offset_y = crop_roi(read_image(request.get("imagePath")), request.get("roi"))
         source = cv2.cvtColor(source, cv2.COLOR_BGR2GRAY)
         threshold = finite_number(request.get("threshold", 0.85), "threshold", 0, 1)
-        scales = request.get("scales", [1])
         templates = request.get("templates")
-        if not isinstance(scales, list) or not 1 <= len(scales) <= 32:
-            raise ValueError("scales must contain between 1 and 32 values")
-        scales = [finite_number(scale, "scale", 0.1, 5) for scale in scales]
         if not isinstance(templates, list) or not 1 <= len(templates) <= 64:
             raise ValueError("templates must contain between 1 and 64 local assets")
+        unique = request.get("requireUnique", False)
+        if not isinstance(unique, bool):
+            raise ValueError("requireUnique must be boolean")
+        candidates = []
         best = {"found": False, "score": 0.0}
         for template in templates:
             if not isinstance(template, dict) or not isinstance(template.get("id"), str):
                 raise ValueError("Each template requires an id and a local path")
+            scales = template.get("scales", request.get("scales", [1]))
+            if not isinstance(scales, list) or not 1 <= len(scales) <= 256:
+                raise ValueError("scales must contain between 1 and 256 values")
+            scales = [finite_number(scale, "scale", 0.1, 5) for scale in scales]
             original = cv2.cvtColor(read_image(template.get("path")), cv2.COLOR_BGR2GRAY)
-            for scale in scales:
+            checked = set()
+            local_best = {"score": 0.0, "scale": scales[0]}
+            def inspect(scale):
+                nonlocal best, local_best
                 width = max(1, round(original.shape[1] * scale))
                 height = max(1, round(original.shape[0] * scale))
-                if width > source.shape[1] or height > source.shape[0]:
-                    continue
-                candidate = original if scale == 1 else cv2.resize(original, (width, height), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC)
+                if (width, height) in checked or width > source.shape[1] or height > source.shape[0]:
+                    return
+                checked.add((width, height))
+                candidate = original if (width, height) == (original.shape[1], original.shape[0]) else cv2.resize(original, (width, height), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC)
                 if float(candidate.std()) < 0.01:
                     raise ValueError(f"Template {template['id']} contains no image variation")
-                result = cv2.matchTemplate(source, candidate, cv2.TM_CCOEFF_NORMED)
-                _, score, _, location = cv2.minMaxLoc(result)
-                if math.isfinite(score) and score > best["score"]:
-                    best = {"found": score >= threshold, "assetId": template["id"], "score": float(score),
+                scores = cv2.matchTemplate(source, candidate, cv2.TM_CCOEFF_NORMED)
+                for rank in range(2 if unique else 1):
+                    _, score, _, location = cv2.minMaxLoc(scores)
+                    if not math.isfinite(score):
+                        break
+                    item = {"found": score >= threshold, "assetId": template["id"], "score": float(score),
                             "bounds": {"x": location[0] + offset_x, "y": location[1] + offset_y, "width": width, "height": height}, "scale": scale}
+                    if score > best["score"]:
+                        best = item
+                    if rank == 0 and score > local_best["score"]:
+                        local_best = item
+                    if unique and score >= threshold:
+                        candidates.append(item)
+                    if rank == 0 and unique:
+                        x, y = location
+                        scores[max(0, y-height//2):y+height//2+1, max(0, x-width//2):x+width//2+1] = -1
+            for scale in scales:
+                inspect(scale)
+            if request.get("refineScales") and local_best["score"] >= 0.45:
+                center = local_best["scale"]
+                for delta in (-0.025, -0.02, -0.015, -0.01, -0.005, 0.005, 0.01, 0.015, 0.02, 0.025):
+                    scale = center * (1 + delta)
+                    if 0.1 <= scale <= 5:
+                        inspect(scale)
+        if best["found"] and unique:
+            a = best["bounds"]
+            for other in candidates:
+                b = other["bounds"]
+                overlap = max(0, min(a["x"]+a["width"], b["x"]+b["width"])-max(a["x"], b["x"])) * max(0, min(a["y"]+a["height"], b["y"]+b["height"])-max(a["y"], b["y"]))
+                union = a["width"]*a["height"] + b["width"]*b["height"] - overlap
+                if overlap / max(1, union) < 0.3:
+                    best.update(found=False, reason="ambiguous", alternativeScore=other["score"])
+                    break
         if not best["found"]:
             best.pop("assetId", None)
             best.pop("bounds", None)
             best.pop("scale", None)
+            best.setdefault("reason", "belowThreshold")
+        best["matchingVersion"] = 2
         return best
 
     def ocr(self, request):
@@ -209,6 +267,8 @@ class VisionWorker:
         operation = request.get("operation")
         if operation == "hello":
             return self.hello()
+        if operation == "viewport":
+            return self.viewport(request)
         if operation == "match_templates":
             return self.match_templates(request)
         if operation == "ocr":

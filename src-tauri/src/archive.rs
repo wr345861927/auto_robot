@@ -39,12 +39,17 @@ pub fn export(core: &Core, task_id: &str, path: &Path) -> Result<()> {
     for id in closure {
         let task = tasks.get(&id).unwrap();
         for node in arr(task, "nodes") {
-            for asset in arr(&node["params"], "assetIds") {
-                ids.insert(asset.as_str().unwrap_or("").to_string());
-            }
+            ids.extend(validation::asset_ids(&node["params"]));
         }
         exported.push(task.clone());
     }
+    // Older clients must reject geometry they cannot interpret instead of clicking incorrectly.
+    let portable = exported.iter().any(|task| {
+        s(task, "viewportMode") == "blackBars"
+            || arr(task, "nodes").iter().any(|node| {
+                node["params"]["adaptation"].is_object() || b(&node["params"], "requireUnique")
+            })
+    });
     let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     let mut zip = ZipWriter::new(File::create(path).map_err(|e| e.to_string())?);
     let mut asset_values = Vec::new();
@@ -63,7 +68,7 @@ pub fn export(core: &Core, task_id: &str, path: &Path) -> Result<()> {
         .map_err(|e| e.to_string())?;
     zip.write_all(
         &serde_json::to_vec_pretty(
-            &json!({"schemaVersion":1,"rootTaskId":task_id,"tasks":exported,"assets":asset_values}),
+            &json!({"schemaVersion":if portable {2} else {1},"rootTaskId":task_id,"tasks":exported,"assets":asset_values}),
         )
         .map_err(|e| e.to_string())?,
     )
@@ -120,7 +125,7 @@ pub fn import(core: &Core, path: &Path) -> Result<Value> {
             .ok_or("导入包缺少 manifest.json")?,
     )
     .map_err(|e| e.to_string())?;
-    if manifest["schemaVersion"].as_u64() != Some(1) {
+    if !matches!(manifest["schemaVersion"].as_u64(), Some(1 | 2)) {
         return Err("不支持的导入包版本".into());
     }
     let original_tasks = arr(&manifest, "tasks");
@@ -208,6 +213,13 @@ pub fn import(core: &Core, path: &Path) -> Result<Value> {
                         .ok_or("导入包未包含完整子流程")?
                         .clone();
                     p["taskId"] = json!(remapped);
+                }
+                if s(&p["adaptation"], "mode") == "anchor" {
+                    let id = asset_ids
+                        .get(s(&p["adaptation"], "assetId"))
+                        .ok_or("导入包缺少图片锚点素材")?
+                        .clone();
+                    p["adaptation"]["assetId"] = json!(id);
                 }
                 if let Some(ids) = p.get_mut("assetIds").and_then(Value::as_array_mut) {
                     for asset in ids {

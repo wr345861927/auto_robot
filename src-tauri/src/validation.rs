@@ -28,6 +28,20 @@ pub fn action_delay_range(p: &Value) -> Result<Option<(u64, u64)>> {
     }
     Err("动作延迟须同时留空或填写完整的整数范围：0 ≤ 最小延迟 ≤ 最大延迟 ≤ 3600000 毫秒".into())
 }
+/// Include nested anchor references in snapshots and portable bundles.
+pub fn asset_ids(params: &Value) -> Vec<String> {
+    let mut ids: Vec<String> = arr(params, "assetIds")
+        .iter()
+        .filter_map(|v| v.as_str().map(str::to_string))
+        .collect();
+    if s(&params["adaptation"], "mode") == "anchor" {
+        let id = s(&params["adaptation"], "assetId");
+        if !id.is_empty() && !ids.iter().any(|v| v == id) {
+            ids.push(id.into());
+        }
+    }
+    ids
+}
 pub fn task_errors(
     task: &Value,
     tasks: &HashMap<String, Value>,
@@ -93,7 +107,39 @@ pub fn task_errors(
             errors.push(format!("未知节点类型: {kind}"));
         }
         let p = &node["params"];
-        if p.get("freshScreen").is_some_and(|value| !value.is_boolean()) {
+        if let Some(a) = p.get("adaptation") {
+            if !a.is_object()
+                || !["stretch", "top", "center", "bottom", "anchor"].contains(&s(a, "mode"))
+            {
+                errors.push(format!("{}: 坐标适配方式无效", s(node, "label")));
+            }
+            if s(a, "mode") == "anchor" {
+                if !assets.contains_key(s(a, "assetId")) {
+                    errors.push(format!("{}: 图片锚点素材不存在", s(node, "label")));
+                }
+                if !crate::adaptation::rect_valid(
+                    &a["referenceRect"],
+                    n(a, "referenceWidth", 0.0),
+                    n(a, "referenceHeight", 0.0),
+                ) {
+                    errors.push(format!(
+                        "{}: 请在制作设备记录图片锚点位置",
+                        s(node, "label")
+                    ));
+                }
+                if !(0.5..=1.0).contains(&n(a, "threshold", 0.9)) {
+                    errors.push("锚点阈值必须在 0.5 到 1 之间".into());
+                }
+            }
+        }
+        for id in asset_ids(p) {
+            if !assets.contains_key(&id) {
+                errors.push(format!("{}: 引用素材不存在", s(node, "label")));
+            }
+        }
+        if p.get("freshScreen")
+            .is_some_and(|value| !value.is_boolean())
+        {
             errors.push(format!("{}: 获取最新屏幕必须为布尔值", s(node, "label")));
         }
         if ["click", "longPress", "swipe"].contains(&kind) {
@@ -119,7 +165,22 @@ pub fn task_errors(
                 s(node, "label")
             ));
         }
+        if p.get("requireUnique").is_some_and(|v| !v.is_boolean()) {
+            errors.push("唯一目标检查必须为布尔值".into());
+        }
         if kind == "match" {
+            if let Some(scales) = p.get("scales") {
+                if !scales.as_array().is_some_and(|a| {
+                    !a.is_empty()
+                        && a.len() <= 32
+                        && a.iter().all(|v| {
+                            v.as_f64()
+                                .is_some_and(|n| n.is_finite() && (0.1..=5.0).contains(&n))
+                        })
+                }) {
+                    errors.push("缩放倍数需要 1 至 32 个 0.1 至 5 之间的数字".into());
+                }
+            }
             if !p["assetIds"].is_array() {
                 errors.push("assetIds 必须为数组".into());
             }
@@ -220,6 +281,20 @@ pub fn task_errors(
             errors.push("流程存在环，请用循环节点调用子流程".into());
             break;
         }
+    }
+    if !task["viewportMode"].is_null()
+        && !["screen", "blackBars"].contains(&s(task, "viewportMode"))
+    {
+        errors.push("显示区域模式无效".into());
+    }
+    if s(task, "viewportMode") == "blackBars"
+        && !crate::adaptation::rect_valid(
+            &task["calibration"]["viewport"],
+            n(&task["calibration"], "width", 0.0),
+            n(&task["calibration"], "height", 0.0),
+        )
+    {
+        errors.push("启用黑边适配后需要在制作设备重新记录屏幕校准".into());
     }
     errors.extend(parallel_errors(task, tasks));
     if let Some(interval) = task.get("nodeIntervalMs") {

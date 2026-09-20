@@ -89,9 +89,7 @@ pub fn start(core: &Arc<Core>, task_id: &str, serial: &str, step: bool) -> Resul
             return Err(format!("{}: {}", s(task, "name"), errors.join("；")));
         }
         for node in arr(task, "nodes") {
-            for asset in arr(&node["params"], "assetIds") {
-                asset_ids.insert(asset.as_str().unwrap_or("").to_string());
-            }
+            asset_ids.extend(validation::asset_ids(&node["params"]));
         }
         tasks.insert(id, task.clone());
     }
@@ -110,6 +108,7 @@ pub fn start(core: &Arc<Core>, task_id: &str, serial: &str, step: bool) -> Resul
         if arr(task, "nodes").iter().any(|node| {
             let p = &node["params"];
             s(node, "type") == "ocr"
+                || s(node, "type") == "match" && p["roi"].is_object()
                 || s(node, "type") == "swipe"
                 || ["click", "longPress"].contains(&s(node, "type")) && p.get("x").is_some()
         }) && (!root["calibration"].is_object()
@@ -119,7 +118,19 @@ pub fn start(core: &Arc<Core>, task_id: &str, serial: &str, step: bool) -> Resul
             return Err("含 OCR 区域或固定坐标的任务需先在编辑器校准屏幕尺寸".into());
         }
         for node in arr(task, "nodes") {
-            if s(&node, "type") == "ocr" {
+            let a = &node["params"]["adaptation"];
+            if s(a, "mode") == "anchor"
+                && (a["referenceWidth"] != root["calibration"]["width"]
+                    || a["referenceHeight"] != root["calibration"]["height"])
+            {
+                return Err(format!(
+                    "{}: 图片锚点参考尺寸与根任务不一致",
+                    s(&node, "label")
+                ));
+            }
+            if s(&node, "type") == "ocr"
+                || s(&node, "type") == "match" && node["params"]["roi"].is_object()
+            {
                 crate::core::rect_bounds(
                     &node["params"]["roi"],
                     n(&root["calibration"], "width", 0.0) as u32,
@@ -409,7 +420,11 @@ impl Context<'_> {
         let started = Instant::now();
         let result = action(self);
         let elapsed_ms = started.elapsed().as_millis() as u64;
-        let status = if result.is_ok() { "完成" } else { "失败或中断" };
+        let status = if result.is_ok() {
+            "完成"
+        } else {
+            "失败或中断"
+        };
         self.log(
             if result.is_ok() { "info" } else { "warn" },
             Some(&self.node_id),
@@ -521,7 +536,9 @@ impl Context<'_> {
             thread::sleep(Duration::from_millis(30));
         }
         let revision = self.job.control.shared.revision.load(Ordering::SeqCst);
-        if revision != self.revision { self.core.streams.invalidate(&self.job.serial); }
+        if revision != self.revision {
+            self.core.streams.invalidate(&self.job.serial);
+        }
         self.revision = revision;
         self.frame = None;
         self.activity("running")?;
@@ -533,7 +550,12 @@ impl Context<'_> {
         let frame = self
             .core
             .capture(&self.job.serial, || self.io_cancelled())?;
-        self.log("info", Some(&self.node_id), "取屏来源：ADB 截图", json!({"source":"adb","frameId":frame["id"]}));
+        self.log(
+            "info",
+            Some(&self.node_id),
+            "取屏来源：ADB 截图",
+            json!({"source":"adb","frameId":frame["id"]}),
+        );
         self.accept_frame(frame)
     }
     fn accept_frame(&mut self, frame: Value) -> Result<Value> {
@@ -548,11 +570,14 @@ impl Context<'_> {
                     > frame["height"].as_f64().unwrap_or(0.0))
                     != (calibration["width"].as_f64().unwrap_or(0.0)
                         > calibration["height"].as_f64().unwrap_or(0.0));
+                if is_orientation_change {
+                    return Err("屏幕方向与任务参考方向不同，请恢复方向后运行".into());
+                }
                 self.log(
                     "warn",
                     Some(&self.node_id),
                     &format!(
-                        "屏幕分辨率与任务校准不一致（当前 {}×{}，校准 {}×{}），已按比例换算坐标与识别区域",
+                        "屏幕分辨率与任务校准不一致（当前 {}×{}，校准 {}×{}），参考坐标将按节点布局适配，识别结果直接使用当前设备坐标",
                         frame["width"], frame["height"], calibration["width"], calibration["height"]
                     ),
                     json!({"currentWidth": frame["width"], "currentHeight": frame["height"], "calibWidth": calibration["width"], "calibHeight": calibration["height"], "orientationChanged": is_orientation_change}),
@@ -564,7 +589,8 @@ impl Context<'_> {
             return Err("截图期间收到暂停或恢复请求，请重新截图".into());
         }
         self.frame = Some(frame.clone());
-        *self.shared_frame.lock().map_err(|e| e.to_string())? = Some((self.revision, frame.clone()));
+        *self.shared_frame.lock().map_err(|e| e.to_string())? =
+            Some((self.revision, frame.clone()));
         Ok(frame)
     }
     /// 根据节点设置获取屏幕；复用范围限定在当前运行，遵循设备独占和暂停版本。
@@ -572,9 +598,19 @@ impl Context<'_> {
         if !fresh {
             let _lease = self.lease()?;
             if s(&self.core.settings(), "screenSource") == "video" {
-                let frame = self.core.current_screen(&self.job.serial, || self.io_cancelled())?;
+                let frame = self
+                    .core
+                    .current_screen(&self.job.serial, || self.io_cancelled())?;
                 if let Some(reason) = frame.get("fallbackReason") {
-                    self.log("warn", Some(&self.node_id), &format!("视频流不可用，已回退 ADB 截图：{}", reason.as_str().unwrap_or("未知原因")), json!({"source":"adb","fallbackReason":reason}));
+                    self.log(
+                        "warn",
+                        Some(&self.node_id),
+                        &format!(
+                            "视频流不可用，已回退 ADB 截图：{}",
+                            reason.as_str().unwrap_or("未知原因")
+                        ),
+                        json!({"source":"adb","fallbackReason":reason}),
+                    );
                 } else {
                     self.log("info", Some(&self.node_id), &format!("取屏来源：视频流最新帧（帧龄 {} ms）", n(&frame,"ageMs",0.0)), json!({"source":"video","sequence":frame["sequence"],"capturedAt":frame["capturedAt"]}));
                 }
@@ -592,7 +628,12 @@ impl Context<'_> {
                     return Ok(frame);
                 }
             }
-            self.log("info", Some(&self.node_id), "没有有效截图缓存，自动获取最新屏幕", json!({}));
+            self.log(
+                "info",
+                Some(&self.node_id),
+                "没有有效截图缓存，自动获取最新屏幕",
+                json!({}),
+            );
             // 保持设备执行权，避免并行分支同时发现缓存为空而重复补拍。
             return self.capture();
         }
@@ -617,7 +658,9 @@ impl Context<'_> {
         while started.elapsed() < duration {
             self.check()?;
             thread::sleep(
-                duration.saturating_sub(started.elapsed()).min(Duration::from_millis(30)),
+                duration
+                    .saturating_sub(started.elapsed())
+                    .min(Duration::from_millis(30)),
             );
         }
         Ok(())
@@ -628,7 +671,9 @@ impl Context<'_> {
             let _lease = self.lease()?;
             let io = self.core.io_lock(&self.job.serial)?;
             let _guard = io.lock().map_err(|e| e.to_string())?;
-            let nodes = self.timed("读取控件树", |context| context.core.adb().ui(&context.job.serial))?;
+            let nodes = self.timed("读取控件树", |context| {
+                context.core.adb().ui(&context.job.serial)
+            })?;
             drop(_guard);
             let field = match s(p, "field") {
                 "text" => "text",
@@ -660,17 +705,29 @@ impl Context<'_> {
         let mut attempt = 0;
         loop {
             attempt += 1;
-            let frame = self.timed(&format!("识别取屏（第 {attempt} 次）"), |context| context.screen(fresh))?;
+            let frame = self.timed(&format!("识别取屏（第 {attempt} 次）"), |context| {
+                context.screen(fresh)
+            })?;
             let mut params = p.clone();
             if let Some(calib) = self.root.get("calibration") {
                 if !calib.is_null() {
                     params["calibrationWidth"] = calib["width"].clone();
                     params["calibrationHeight"] = calib["height"].clone();
+                    params["calibrationViewport"] = calib["viewport"].clone();
+                    params["viewportMode"] = self.root["viewportMode"].clone();
                 }
             }
-            let label = if kind == "match" { "图片匹配" } else { "文字识别" };
+            let label = if kind == "match" {
+                "图片匹配"
+            } else {
+                "文字识别"
+            };
             let result = self.timed(&format!("{label}（第 {attempt} 次）"), |context| {
-                context.core.inspect(&frame, kind, &params, Some(&context.job.assets), || context.io_cancelled())
+                context
+                    .core
+                    .inspect(&frame, kind, &params, Some(&context.job.assets), || {
+                        context.io_cancelled()
+                    })
             })?;
             self.check()?;
             if self.interrupted() {
@@ -760,7 +817,10 @@ impl Context<'_> {
                     self.timed("并行开始前截图", |context| context.screen(true))
                         .map(|_| ())
                 } else if s(&self.core.settings(), "screenSource") == "video" {
-                    self.timed("并行开始取当前画面", |context| context.screen(false)).map(|_| ())
+                    self.timed("并行开始取当前画面", |context| {
+                        context.screen(false)
+                    })
+                    .map(|_| ())
                 } else {
                     Ok(())
                 };
@@ -1075,7 +1135,10 @@ impl Context<'_> {
     fn node(&mut self, node: &Value, depth: usize) -> Result<String> {
         let kind = s(node, "type");
         let p = &node["params"];
-        let fresh = p.get("freshScreen").and_then(Value::as_bool).unwrap_or(true);
+        let fresh = p
+            .get("freshScreen")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
         let output = if s(p, "output").is_empty() {
             kind
         } else {
@@ -1210,47 +1273,29 @@ impl Context<'_> {
                         .frame
                         .as_ref()
                         .ok_or("缺少当前设备截图，没有发送操作")?;
-                    let coordinates: &[(&str, &str)] = if kind == "swipe" {
-                        &[("x1", "y1"), ("x2", "y2")]
-                    } else {
-                        &[("x", "y")]
-                    };
+                    let mut geometry_params = p.clone();
                     if let Some(calib) = self.root.get("calibration") {
-                        let calib_w = n(calib, "width", 0.0);
-                        let calib_h = n(calib, "height", 0.0);
-                        let cur_w = n(frame, "width", 0.0);
-                        let cur_h = n(frame, "height", 0.0);
-                        if calib_w > 0.0 && calib_h > 0.0 && cur_w > 0.0 && cur_h > 0.0 && (calib_w != cur_w || calib_h != cur_h) {
-                            for (x_key, y_key) in coordinates {
-                                if let Some(orig_x) = action.get(x_key).and_then(Value::as_f64) {
-                                    action[x_key] = json!((orig_x * cur_w / calib_w).round().clamp(0.0, (cur_w - 1.0).max(0.0)));
-                                }
-                                if let Some(orig_y) = action.get(y_key).and_then(Value::as_f64) {
-                                    action[y_key] = json!((orig_y * cur_h / calib_h).round().clamp(0.0, (cur_h - 1.0).max(0.0)));
-                                }
-                            }
-                        }
+                        geometry_params["calibrationWidth"] = calib["width"].clone();
+                        geometry_params["calibrationHeight"] = calib["height"].clone();
+                        geometry_params["calibrationViewport"] = calib["viewport"].clone();
                     }
-                    for (x_key, y_key) in coordinates {
-                        let x = action
-                            .get(x_key)
-                            .and_then(Value::as_f64)
-                            .ok_or("动作缺少横坐标")?;
-                        let y = action
-                            .get(y_key)
-                            .and_then(Value::as_f64)
-                            .ok_or("动作缺少纵坐标")?;
-                        if !x.is_finite()
-                            || !y.is_finite()
-                            || x < 0.0
-                            || y < 0.0
-                            || x.round() >= n(frame, "width", 0.0)
-                            || y.round() >= n(frame, "height", 0.0)
-                        {
-                            return Err("动作坐标超出当前屏幕，没有发送操作；请重新取点校准".into());
-                        }
-                    }
+                    geometry_params["viewportMode"] = self.root["viewportMode"].clone();
+                    action = self.core.adapt_action(
+                        frame,
+                        &geometry_params,
+                        &action,
+                        kind,
+                        Some(&self.job.assets),
+                        || self.io_cancelled(),
+                    )?;
+                    self.log(
+                        "info",
+                        Some(s(node, "id")),
+                        "已确定当前设备动作坐标",
+                        json!({"action":action}),
+                    );
                 }
+
                 if b(p, "consumable") {
                     if self.job.control.shared.consumables.load(Ordering::SeqCst)
                         >= n(&self.root["limits"], "maxConsumables", 0.0) as u64
@@ -1270,7 +1315,9 @@ impl Context<'_> {
                     return Err("定位期间收到暂停操作，请恢复后重新识别".into());
                 }
                 let io = self.core.io_lock(&self.job.serial)?;
-                let _guard = self.timed("等待 ADB 通道", |_| io.lock().map_err(|e| e.to_string()))?;
+                let _guard = self.timed("等待 ADB 通道", |_| {
+                    io.lock().map_err(|e| e.to_string())
+                })?;
                 self.check()?;
                 if self.interrupted() {
                     return Err("收到暂停请求，操作尚未发送".into());
@@ -1289,14 +1336,22 @@ impl Context<'_> {
                 }
                 self.action_sent = true;
                 self.timed("ADB 操作执行", |context| {
-                    context.core.adb().execute(Some(&context.job.serial), &args, || context.stopped())
+                    context
+                        .core
+                        .adb()
+                        .execute(Some(&context.job.serial), &args, || context.stopped())
                 })?;
                 drop(_guard);
                 self.core.streams.invalidate(&self.job.serial);
                 if fresh {
                     self.timed("动作后截图", |context| context.capture())?;
                 } else {
-                    self.log("info", Some(&self.node_id), "复用模式：跳过动作后截图", json!({}));
+                    self.log(
+                        "info",
+                        Some(&self.node_id),
+                        "复用模式：跳过动作后截图",
+                        json!({}),
+                    );
                 }
             }
             "wait" => self.wait(n(p, "durationMs", 1000.0).clamp(0.0, 3600000.0) as u64)?,

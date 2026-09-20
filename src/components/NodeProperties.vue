@@ -5,6 +5,7 @@ import { nodeMeta } from '../types';
 import type { NodeDefinition, TaskDefinition } from '../types';
 import ExpressionBuilder from './ExpressionBuilder.vue';
 import Icon from './Icon.vue';
+import AdaptationEditor from './AdaptationEditor.vue';
 import { parallelVariablePaths } from '../parallel';
 const node = defineModel<NodeDefinition>({ required: true });
 const props = defineProps<{ task: TaskDefinition }>();
@@ -135,6 +136,10 @@ const scales = computed({
             :step="0.01"
             show-input
             :show-input-controls="false" /></el-form-item
+        ><el-form-item label="重复目标处理"
+          ><el-checkbox v-model="params.requireUnique"
+            >发现多个相似目标时不继续</el-checkbox
+          ></el-form-item
         ><el-form-item label="候选缩放倍数（逗号分隔）"
           ><el-input v-model="scales" placeholder="0.9, 1, 1.1"
         /></el-form-item>
@@ -201,6 +206,15 @@ const scales = computed({
           ><Icon name="crop" :size="15" />从设备屏幕框选</el-button
         ></template
       >
+      <AdaptationEditor
+        v-if="
+          (['match', 'ocr'].includes(node.type) && params.roi) ||
+          node.type === 'swipe' ||
+          (['click', 'longPress'].includes(node.type) && useCoords)
+        "
+        v-model="node.params"
+        :calibration="task.calibration"
+      />
       <template v-if="node.type === 'locate'"
         ><el-form-item label="定位字段"
           ><el-select v-model="params.field"

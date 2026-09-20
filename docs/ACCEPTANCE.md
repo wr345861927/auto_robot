@@ -62,3 +62,15 @@
 - 独立数据目录内的 `--parallel-check` 通过，并新增三项 ZIP 往返断言：已校准素材的 `calibrated`、参考分辨率与 `verifiedAt` 随包沿用；未校准素材保持未校准且不携带参考字段；`calibrated=true` 但参考分辨率缺失的素材被降级。报告字段 `calibrationPreserved`、`uncalibratedPreserved`、`invalidCalibrationDowngraded`、`importedAssetsRunReady` 均为 true。
 - 断言非空验证：临时分别破坏「沿用分支」「可信判定」「降级分支」后诊断均以非零退出并给出具体差异，随后已还原。
 - 未验证：两台不同分辨率真机上的实际识别成功率与长宽比差异较大时的匹配表现。
+
+
+## 2026-09-20 通用跨设备适配
+
+- Vue 类型检查与 Vite 生产构建通过；Rust 离线 debug 构建通过。未编写单元测试。
+- 视觉引擎重新冻结，独立 EXE 的模板匹配（分数 1.0）、中文/英文/数字 OCR 与异常区域处理通过，报告：`artifacts/adaptation-smoke/frozen-report.json`。
+- `--adaptation-check` 经正式 Rust 识别/坐标准备和打包视觉引擎执行通过，报告：`artifacts/adaptation-frozen-report.json`。参考尺寸 1080×2400，生成目标场景 720×1600、720×1280、1080×1920。
+- 验证内容：按素材独立参考尺寸匹配；识别坐标不重复缩放；顶部、居中、底部、整屏比例布局；图片锚点带动区域、点击与滑动；重复锚点拒绝；越界和方向变化拒绝；跨设备验证不改写素材原始尺寸；纯黑条检测和显示区域坐标转换；只有锚点引用的素材随 ZIP 导出并重映射。
+- 锚点跟随 OCR 读出 `领取体力 Auto Robot` 和 `-3.9% +12.9 2026`；删除锚点后即使设置 OCR 默认值也不能绕过错误。
+- 原有 `--parallel-check` 全部通过，包括校准保留、未校准保留、无效校准降级、并行流程与 ZIP 往返，报告：`artifacts/adaptation-parallel-report.json`。
+- 源码引擎第一轮生成场景检查同样通过，报告：`artifacts/adaptation-source-report.json`。
+- 未发送 ADB 输入，未进行真实设备上的完整任务验收。浏览器 UI 预览工具连接超时，未完成界面实点验收。未重新生成 NSIS 安装包；以上原生程序为 debug 构建，视觉引擎为冻结 EXE。

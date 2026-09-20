@@ -14,6 +14,17 @@ export interface ReferencedAssets {
   missing: number;
 }
 
+export function nodeAssetIds(params: Record<string, any>): string[] {
+  return [
+    ...new Set([
+      ...(Array.isArray(params.assetIds) ? params.assetIds : []),
+      ...(params.adaptation?.mode === 'anchor' && params.adaptation.assetId
+        ? [params.adaptation.assetId]
+        : []),
+    ]),
+  ];
+}
+
 /** 收集根任务及其引用子流程中用到的素材，供导出提示与运行警告共用。 */
 export function referencedAssets(
   root: TaskDefinition,
@@ -27,7 +38,7 @@ export function referencedAssets(
     if (visited.has(task.id)) return;
     visited.add(task.id);
     for (const node of task.nodes) {
-      for (const id of Array.isArray(node.params.assetIds) ? node.params.assetIds : []) {
+      for (const id of nodeAssetIds(node.params)) {
         const asset = assets.find((a) => a.id === id);
         if (asset) found.set(asset.id, asset);
         else missing += 1;
@@ -77,15 +88,25 @@ export function calibrationIssues(
       const reasons: string[] = [];
       if (node.type === 'match' && !p.assetIds?.length)
         reasons.push('尚未选择匹配素材，请截取并验证目标图片。');
-      for (const id of Array.isArray(p.assetIds) ? p.assetIds : []) {
+      for (const id of nodeAssetIds(p)) {
         const asset = assets.find((a) => a.id === id);
         if (!asset) reasons.push(`素材 ${id} 不存在，请重新选择。`);
         else if (!asset.calibrated || !asset.verifiedAt)
           reasons.push(`素材「${asset.name}」待校准，请在素材库使用设备截图验证匹配。`);
       }
+      if (p.adaptation?.mode === 'anchor') {
+        const a = p.adaptation;
+        if (
+          !a.assetId ||
+          !a.referenceRect ||
+          a.referenceWidth !== size?.width ||
+          a.referenceHeight !== size?.height
+        )
+          reasons.push('图片锚点未记录或与根任务参考尺寸不同，请在制作设备记录锚点。');
+      }
       const fixed =
         node.type === 'swipe' || (['click', 'longPress'].includes(node.type) && p.x !== undefined);
-      if ((node.type === 'ocr' || fixed) && !hasSize)
+      if ((node.type === 'ocr' || (node.type === 'match' && p.roi) || fixed) && !hasSize)
         reasons.push('根任务尚未校准屏幕分辨率，请先在根任务设置中截图校准。');
       if (node.type === 'ocr') {
         const r = p.roi;
@@ -137,4 +158,34 @@ export function calibrationIssues(
   }
   visit(root);
   return issues;
+}
+
+/** Share/run warnings do not demand recipient calibration; authors choose layout rules. */
+export function portabilityWarnings(root: TaskDefinition, tasks: TaskDefinition[]): string[] {
+  const visited = new Set<string>();
+  const proportional: string[] = [];
+  function visit(task: TaskDefinition) {
+    if (visited.has(task.id)) return;
+    visited.add(task.id);
+    for (const node of task.nodes) {
+      const p = node.params;
+      if (
+        (p.roi ||
+          node.type === 'swipe' ||
+          (['click', 'longPress'].includes(node.type) && p.x !== undefined)) &&
+        (!p.adaptation || p.adaptation.mode === 'stretch')
+      )
+        proportional.push(node.label);
+      if (['subflow', 'loop'].includes(node.type)) {
+        const child = tasks.find((t) => t.id === p.taskId);
+        if (child) visit(child);
+      }
+    }
+  }
+  visit(root);
+  return proportional.length
+    ? [
+        `${proportional.length} 个节点仍按整屏比例定位（${proportional.slice(0, 4).join('、')}）。用于不同宽高比前，建议制作方为固定区域选择靠顶、居中、靠底或图片锚点。`,
+      ]
+    : [];
 }

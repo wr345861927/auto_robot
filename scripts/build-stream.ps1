@@ -1,4 +1,4 @@
-param([string]$PythonPath = 'D:\dev\python-3.13\python.exe')
+param([string]$PythonPath = 'D:\dev\python3.11\python.exe')
 $ErrorActionPreference = 'Stop'
 $projectRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $streamPython = Join-Path $projectRoot '.venv-stream\Scripts\python.exe'

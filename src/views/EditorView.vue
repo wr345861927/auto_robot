@@ -142,7 +142,11 @@ function taskSnapshot(task: TaskDefinition): string {
   // 对象字段顺序不代表流程修改；递归排序字段，同时保留数组顺序和实际值。
   return JSON.stringify(task, (_key, value) => {
     if (value && typeof value === 'object' && !Array.isArray(value)) {
-      return Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]]));
+      return Object.fromEntries(
+        Object.keys(value)
+          .sort()
+          .map((key) => [key, value[key]]),
+      );
     }
     return value;
   });
@@ -185,7 +189,9 @@ async function discard() {
   const restored = clone(archived || app.editorTask || draft.value);
   try {
     await ElMessageBox.confirm(
-      archived ? '放弃未保存的更改，恢复为存档中的状态？' : '放弃当前的编辑内容，恢复为本次编辑开始时的状态？',
+      archived
+        ? '放弃未保存的更改，恢复为存档中的状态？'
+        : '放弃当前的编辑内容，恢复为本次编辑开始时的状态？',
       '取消修改',
       { type: 'warning', confirmButtonText: '取消修改', cancelButtonText: '继续编辑' },
     );
@@ -557,7 +563,14 @@ function applySelection(selection: {
   const node = selectedNode.value;
   if (!node) return;
   checkpoint();
-  draft.value.calibration = { width: selection.frame.width, height: selection.frame.height };
+  const previous = draft.value.calibration;
+  draft.value.calibration = {
+    width: selection.frame.width,
+    height: selection.frame.height,
+    ...(previous?.width === selection.frame.width && previous?.height === selection.frame.height
+      ? { viewport: previous.viewport }
+      : {}),
+  };
   if (['ocr', 'match'].includes(node.type) && selection.rect) node.params.roi = selection.rect;
   if (['click', 'longPress'].includes(node.type) && selection.point) {
     node.params.x = selection.point.x;
@@ -587,8 +600,24 @@ async function calibrateTask() {
       return;
     }
     if (!(frame.width > 0 && frame.height > 0)) throw new Error('截图尺寸无效，请重新获取设备截图');
+    const viewport =
+      draft.value.viewportMode === 'blackBars'
+        ? (
+            await ipc<{ bounds: Rect }>('inspect_frame', {
+              frameId: frame.id,
+              kind: 'viewport',
+              params: {},
+            })
+          ).bounds
+        : undefined;
+    if (draft.value.id !== taskId || app.selectedSerial !== serial)
+      throw new Error('任务或设备已切换，请重新校准');
     checkpoint();
-    draft.value.calibration = { width: frame.width, height: frame.height };
+    draft.value.calibration = {
+      width: frame.width,
+      height: frame.height,
+      ...(viewport ? { viewport } : {}),
+    };
     ElMessage.success(`已记录当前任务分辨率 ${frame.width} × ${frame.height}，保存后生效`);
   } catch (error) {
     ElMessage.error(String(error));
@@ -918,6 +947,8 @@ onUnmounted(() => {
         :serial="app.selectedSerial"
         :inspect-kind="selectedNode?.type"
         :inspect-params="selectedNode?.params"
+        :calibration="draft.calibration"
+        :viewport-mode="draft.viewportMode"
         @selection="applySelection"
       /><template #footer
         ><el-button type="primary" @click="inspector = false">完成选择</el-button></template
@@ -953,7 +984,10 @@ onUnmounted(() => {
             :step="100"
             @update:model-value="draft.nodeIntervalMs = $event ?? 0"
           />
-          <p class="helper">节点完成后等待指定时间再进入下一节点；0 表示不等待。等待计入运行时长，不暂停视频流。子流程使用自身设置，并行分支分别等待。</p>
+          <p class="helper">
+            节点完成后等待指定时间再进入下一节点；0
+            表示不等待。等待计入运行时长，不暂停视频流。子流程使用自身设置，并行分支分别等待。
+          </p>
         </el-form-item>
         <el-form-item label="最多消耗道具次数"
           ><el-input-number v-model="draft.limits.maxConsumables" :min="0" :max="100000" />
@@ -963,6 +997,23 @@ onUnmounted(() => {
             v-if="taskConfig"
             ref="variableEditor"
             v-model="draft.variables" /></el-form-item
+        ><el-form-item label="显示区域">
+          <el-select
+            :model-value="draft.viewportMode || 'screen'"
+            @update:model-value="
+              (value: 'screen' | 'blackBars') => {
+                checkpoint();
+                draft.viewportMode = value;
+                if (draft.calibration) delete draft.calibration.viewport;
+              }
+            "
+          >
+            <el-option value="screen" label="整个屏幕（默认）" />
+            <el-option value="blackBars" label="自动排除屏幕边缘的纯黑条" />
+          </el-select>
+          <p class="helper">
+            纯黑条模式需在制作设备重新记录屏幕；接收设备自动检测。它不识别状态栏、导航栏或普通深色界面。
+          </p> </el-form-item
         ><el-form-item label="屏幕校准"
           ><div style="width: 100%">
             <div class="actions">

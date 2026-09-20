@@ -1,3 +1,5 @@
+mod adaptation;
+mod adaptation_check;
 mod adb;
 mod archive;
 mod commands;
@@ -102,7 +104,10 @@ fn self_check() -> util::Result<serde_json::Value> {
 }
 pub fn run() {
     let args: Vec<String> = std::env::args().collect();
-    if args.iter().any(|arg| arg == "--parallel-check") {
+    if args
+        .iter()
+        .any(|arg| arg == "--parallel-check" || arg == "--adaptation-check")
+    {
         let result = (|| -> util::Result<serde_json::Value> {
             let base = std::env::var_os("AUTO_ROBOT_DATA_DIR")
                 .map(PathBuf::from)
@@ -110,7 +115,11 @@ pub fn run() {
             let data = base.join(format!("parallel-check-{}", util::id()));
             let resource = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../resources");
             let core = core::Core::open(data, resource)?;
-            let report = runtime::check_parallel(&core);
+            let report = if args.iter().any(|a| a == "--adaptation-check") {
+                adaptation_check::run(&core)
+            } else {
+                runtime::check_parallel(&core)
+            };
             core.shutdown();
             report
         })();

@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue';
 import { useAppStore, ipc, attempt } from '../store';
 import type { TaskDefinition } from '../types';
-import { referencedAssets } from '../calibration';
+import { portabilityWarnings } from '../calibration';
 import Icon from './Icon.vue';
 const props = defineProps<{ task: TaskDefinition }>();
 const app = useAppStore(),
@@ -25,20 +25,11 @@ const resolutionWarnings = computed(() => {
     (target.width !== calibration.width || target.height !== calibration.height)
   ) {
     warnings.push(
-      `目标设备分辨率 ${label(target.width, target.height)} 与任务校准 ${label(calibration.width, calibration.height)} 不一致，坐标与识别区域会按比例换算；建议在相同分辨率的设备上重新校准。`,
+      `目标设备分辨率 ${label(target.width, target.height)} 与任务校准 ${label(calibration.width, calibration.height)} 不一致，将按节点布局和图片锚点自动适配。识别目标使用当前设备坐标。`,
     );
   }
-  const mismatched = referencedAssets(props.task, app.tasks, app.assets).assets.filter(
-    (a) =>
-      !!a.referenceWidth &&
-      !!a.referenceHeight &&
-      (a.referenceWidth !== calibration.width || a.referenceHeight !== calibration.height),
-  );
-  if (mismatched.length) {
-    warnings.push(
-      `素材 ${mismatched.map((a) => a.name).join('、')} 的校准分辨率与任务校准 ${label(calibration.width, calibration.height)} 不一致，识别可能失败。`,
-    );
-  }
+  if (target?.width && target.height && Math.abs(target.width / target.height - calibration.width / calibration.height) > 0.005)
+    warnings.push(...portabilityWarnings(props.task, app.tasks));
   return warnings;
 });
 async function open() {

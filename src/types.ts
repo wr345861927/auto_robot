@@ -26,6 +26,7 @@ export interface Rect {
 export interface Calibration {
   width: number;
   height: number;
+  viewport?: Rect;
 }
 export interface NodeDefinition {
   id: string;
@@ -55,6 +56,7 @@ export interface TaskDefinition {
   nodeIntervalMs?: number;
   limits: { maxDurationSecs: number; maxSteps: number; maxConsumables: number };
   calibration?: Calibration;
+  viewportMode?: 'screen' | 'blackBars';
   updatedAt: string;
 }
 export interface AssetDefinition {

@@ -103,7 +103,7 @@ impl Core {
             "preset-image-click",
             "preset-inspect",
             "preset-repeat-body",
-            "preset-repeat"
+            "preset-repeat",
         ] {
             transaction.execute(
                 "DELETE FROM documents WHERE (kind='task' AND id=?1) OR (kind='schedule' AND json_extract(body, '$.taskId')=?1)",
@@ -139,19 +139,24 @@ impl Core {
             "preset-back",
             "preset-lord-stamina",
             "preset-claim",
-            "preset-claim-stamina"
+            "preset-claim-stamina",
         ] {
             // 旧版只复制到此固定位置，不使用数据库中的任意文件路径。
             let path = self.data.join("assets").join(format!("{id}.jpg"));
             match fs::remove_file(path) {
-                Ok(()) => {},
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                 Err(error) => return Err(error.to_string()),
             }
-            transaction.execute("DELETE FROM documents WHERE kind='asset' AND id=?1", [id])
+            transaction
+                .execute("DELETE FROM documents WHERE kind='asset' AND id=?1", [id])
                 .map_err(|e| e.to_string())?;
         }
-        transaction.execute("DELETE FROM documents WHERE kind='meta' AND id='seeded'", [])
+        transaction
+            .execute(
+                "DELETE FROM documents WHERE kind='meta' AND id='seeded'",
+                [],
+            )
             .map_err(|e| e.to_string())?;
         transaction.execute(
             "INSERT INTO documents(kind,id,body) VALUES ('meta','presets-removed-v1','{\"version\":1}')",
@@ -163,7 +168,9 @@ impl Core {
         let mut settings = json!({"adbPath":"","previewIntervalMs":1000,"retentionDays":7,"visionWorkers":2,"screenSource":"screenshot","streamFps":10});
         if let Ok(saved) = self.store.get("settings", "app") {
             if let Some(values) = saved.as_object() {
-                for (key, value) in values { settings[key] = value.clone(); }
+                for (key, value) in values {
+                    settings[key] = value.clone();
+                }
             }
         }
         settings
@@ -222,7 +229,9 @@ impl Core {
     }
     pub fn current_screen(&self, serial: &str, cancelled: impl Fn() -> bool) -> Result<Value> {
         let settings = self.settings();
-        if s(&settings, "screenSource") != "video" { return self.capture(serial, cancelled); }
+        if s(&settings, "screenSource") != "video" {
+            return self.capture(serial, cancelled);
+        }
         match self.video_screen(serial, &cancelled) {
             Ok(frame) => Ok(frame),
             Err(error) => {
@@ -235,10 +244,18 @@ impl Core {
     /// 预览直接读取视频流；异常交给界面提示，不触发 ADB 补拍。
     pub fn video_screen(&self, serial: &str, cancelled: impl Fn() -> bool) -> Result<Value> {
         let settings = self.settings();
-        let result = self.streams.frame(serial, &self.adb().path, n(&settings, "streamFps", 10.0) as u64, &cancelled);
-        if cancelled() { return Err("运行已停止".into()); }
+        let result = self.streams.frame(
+            serial,
+            &self.adb().path,
+            n(&settings, "streamFps", 10.0) as u64,
+            &cancelled,
+        );
+        if cancelled() {
+            return Err("运行已停止".into());
+        }
         let mut metadata = result?;
-        let bytes = base64::engine::general_purpose::STANDARD.decode(s(&metadata, "png"))
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(s(&metadata, "png"))
             .map_err(|e| format!("视频帧编码无效: {e}"))?;
         metadata.as_object_mut().unwrap().remove("png");
         metadata["source"] = json!("video");
@@ -246,9 +263,10 @@ impl Core {
     }
     fn register_frame(&self, serial: &str, bytes: Vec<u8>, metadata: Value) -> Result<Value> {
         // 这里只需要尺寸；避免视频帧刚解码、编码为 PNG 后又在 Rust 中完整解码。
-        let (width, height) = image::ImageReader::with_format(
-            std::io::Cursor::new(&bytes), image::ImageFormat::Png,
-        ).into_dimensions().map_err(|e| format!("截图 PNG 无效: {e}"))?;
+        let (width, height) =
+            image::ImageReader::with_format(std::io::Cursor::new(&bytes), image::ImageFormat::Png)
+                .into_dimensions()
+                .map_err(|e| format!("截图 PNG 无效: {e}"))?;
         if width == 0 || height == 0 || width > 16384 || height > 16384 {
             return Err("屏幕尺寸无效".into());
         }
@@ -258,7 +276,9 @@ impl Core {
         let mut frame = json!({"id":id,"serial":serial,"path":path,"width":width,"height":height,"capturedAt":util::now()});
         if let Some(metadata) = metadata.as_object() {
             for key in ["source", "capturedAt", "sequence", "ageMs"] {
-                if let Some(value) = metadata.get(key) { frame[key] = value.clone(); }
+                if let Some(value) = metadata.get(key) {
+                    frame[key] = value.clone();
+                }
             }
         }
         {
@@ -341,15 +361,58 @@ impl Core {
         assets: Option<&HashMap<String, Value>>,
         cancelled: impl Fn() -> bool,
     ) -> Result<Value> {
+        self.inspect_inner(frame, kind, params, assets, &cancelled)
+    }
+    fn inspect_inner(
+        &self,
+        frame: &Value,
+        kind: &str,
+        params: &Value,
+        assets: Option<&HashMap<String, Value>>,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Value> {
+        if kind == "geometry" {
+            return self.adapt_action(
+                frame,
+                params,
+                params,
+                s(params, "previewKind"),
+                assets,
+                cancelled,
+            );
+        }
+        if kind == "viewport" {
+            return self.vision.request(
+                json!({"operation":"viewport","imagePath":frame["path"]}),
+                1,
+                cancelled,
+            );
+        }
         let mut request = params.clone();
         request["imagePath"] = frame["path"].clone();
         let frame_w = n(frame, "width", 0.0);
         let frame_h = n(frame, "height", 0.0);
-        let mut ref_w = n(params, "calibrationWidth", 0.0);
-        let mut ref_h = n(params, "calibrationHeight", 0.0);
+        let geometry = if params.get("roi").is_some_and(|r| r.is_object()) {
+            Some(self.adapt_geometry(frame, params, assets, &cancelled)?)
+        } else {
+            None
+        };
         match kind {
             "match" => {
                 request["operation"] = json!("match_templates");
+                let base: Vec<f64> = params
+                    .get("scales")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().filter_map(Value::as_f64).collect())
+                    .unwrap_or_else(|| vec![1.0]);
+                if base.is_empty()
+                    || base.len() > 32
+                    || base
+                        .iter()
+                        .any(|v| !v.is_finite() || !(0.1..=5.0).contains(v))
+                {
+                    return Err("缩放倍数需要 1 至 32 个 0.1 至 5 之间的数字".into());
+                }
                 let mut templates = Vec::new();
                 for id in arr(params, "assetIds") {
                     let id = id.as_str().ok_or("素材 ID 无效")?;
@@ -357,83 +420,45 @@ impl Core {
                         Some(assets) => assets.get(id).cloned().ok_or("运行素材快照缺失")?,
                         None => self.store.get("asset", id)?,
                     };
-                    let rw = n(&asset, "referenceWidth", 0.0);
-                    let rh = n(&asset, "referenceHeight", 0.0);
-                    if rw > 0.0 && rh > 0.0 && ref_w <= 0.0 {
-                        ref_w = rw;
-                        ref_h = rh;
-                    }
-                    templates.push(json!({"id":id,"path":asset["path"]}));
+                    let rw = n(&asset, "referenceWidth", frame_w);
+                    let rh = n(&asset, "referenceHeight", frame_h);
+                    let scales = if (frame_w - rw).abs() < 0.01 && (frame_h - rh).abs() < 0.01 {
+                        base.clone()
+                    } else {
+                        crate::adaptation::scales(
+                            &base,
+                            frame_w / rw.max(1.0),
+                            frame_h / rh.max(1.0),
+                        )
+                    };
+                    templates.push(json!({"id":id,"path":asset["path"],"scales":scales}));
                 }
                 if templates.is_empty() {
                     return Err("请至少选择一张匹配素材".into());
                 }
                 request["templates"] = json!(templates);
-
-                if frame_w > 0.0 && frame_h > 0.0 && ref_w > 0.0 && ref_h > 0.0 {
-                    let frame_min = frame_w.min(frame_h);
-                    let ref_min = ref_w.min(ref_h);
-                    let short_ratio = frame_min / ref_min;
-
-                    let frame_max = frame_w.max(frame_h);
-                    let ref_max = ref_w.max(ref_h);
-                    let long_ratio = frame_max / ref_max;
-
-                    let orig_scales: Vec<f64> = if let Some(arr) = params.get("scales").and_then(Value::as_array) {
-                        arr.iter().filter_map(Value::as_f64).collect()
-                    } else {
-                        vec![1.0]
-                    };
-                    let orig_scales = if orig_scales.is_empty() { vec![1.0] } else { orig_scales };
-
-                    if (short_ratio - 1.0).abs() >= 0.01 || (long_ratio - 1.0).abs() >= 0.01 {
-                        let mut computed_scales = Vec::new();
-                        for &s in &orig_scales {
-                            let center = s * short_ratio;
-                            let mut candidates = vec![center * 0.97, center, center * 1.03];
-                            if (long_ratio - short_ratio).abs() > 0.05 {
-                                candidates.push(s * long_ratio);
-                            }
-                            for c in candidates {
-                                let rounded = (c * 10000.0).round() / 10000.0;
-                                let clamped = rounded.clamp(0.1, 5.0);
-                                if !computed_scales.iter().any(|&existing: &f64| (existing - clamped).abs() < 0.003) {
-                                    computed_scales.push(clamped);
-                                }
-                            }
-                        }
-                        if !computed_scales.is_empty() {
-                            request["scales"] = json!(computed_scales);
-                        }
-                    }
-                }
+                request["refineScales"] = json!(true);
             }
             "ocr" => request["operation"] = json!("ocr"),
             _ => return Err("识别类型无效".into()),
-        };
-        if let Some(rect) = params.get("roi") {
-            if !rect.is_null() {
-                let mut roi = rect.clone();
-                let width = n(frame, "width", 0.0) as u32;
-                let height = n(frame, "height", 0.0) as u32;
-                if ref_w > 0.0 && ref_h > 0.0 && width > 0 && height > 0 && (ref_w != width as f64 || ref_h != height as f64) {
-                    let rx = n(rect, "x", 0.0) * (width as f64) / ref_w;
-                    let ry = n(rect, "y", 0.0) * (height as f64) / ref_h;
-                    let rw = n(rect, "width", 0.0) * (width as f64) / ref_w;
-                    let rh = n(rect, "height", 0.0) * (height as f64) / ref_h;
-                    let x = (rx.round() as u32).min(width.saturating_sub(1));
-                    let y = (ry.round() as u32).min(height.saturating_sub(1));
-                    let w = (rw.round() as u32).max(1).min(width.saturating_sub(x));
-                    let h = (rh.round() as u32).max(1).min(height.saturating_sub(y));
-                    roi["x"] = json!(x);
-                    roi["y"] = json!(y);
-                    roi["width"] = json!(w);
-                    roi["height"] = json!(h);
-                }
-                rect_bounds(&roi, width, height)?;
-                request["roi"] = roi;
-            }
         }
+        if let Some(transform) = geometry {
+            let mapped = transform.rect(&params["roi"]);
+            // Partial OCR text may be a different number; never silently clip it.
+            if !crate::adaptation::rect_valid(&mapped, frame_w, frame_h) {
+                return Err("适配后的识别区域超出当前屏幕，请检查锚点或布局方式".into());
+            }
+            let x = n(&mapped, "x", 0.0).floor();
+            let y = n(&mapped, "y", 0.0).floor();
+            let right = (n(&mapped, "x", 0.0) + n(&mapped, "width", 0.0))
+                .ceil()
+                .min(frame_w);
+            let bottom = (n(&mapped, "y", 0.0) + n(&mapped, "height", 0.0))
+                .ceil()
+                .min(frame_h);
+            request["roi"] = json!({"x":x,"y":y,"width":right-x,"height":bottom-y});
+        }
+        let applied_roi = request.get("roi").cloned();
         let mut result = self.vision.request(
             request,
             n(&self.settings(), "visionWorkers", 2.0) as usize,
@@ -441,6 +466,13 @@ impl Core {
         )?;
         if cancelled() {
             return Err("运行已停止".into());
+        }
+        if kind == "match" && result["matchingVersion"].as_u64() != Some(2) {
+            return Err("视觉引擎版本不支持跨设备适配，请更新完整软件包".into());
+        }
+        if let Some(transform) = geometry {
+            result["adaptation"] = transform.json();
+            result["roi"] = applied_roi.unwrap_or(Value::Null);
         }
         if kind == "ocr" {
             let confidence = n(&result, "confidence", 0.0);
@@ -475,12 +507,108 @@ impl Core {
             let id = s(&result, "assetId");
             let mut asset = self.store.get("asset", id)?;
             asset["calibrated"] = json!(true);
-            asset["referenceWidth"] = frame["width"].clone();
-            asset["referenceHeight"] = frame["height"].clone();
+            // Template pixels remain tied to their original capture dimensions.
+            if n(&asset, "referenceWidth", 0.0) <= 0.0 || n(&asset, "referenceHeight", 0.0) <= 0.0 {
+                let scale = n(&result, "scale", 1.0).max(0.1);
+                asset["referenceWidth"] = json!(n(frame, "width", 0.0) / scale);
+                asset["referenceHeight"] = json!(n(frame, "height", 0.0) / scale);
+            }
             asset["verifiedAt"] = json!(util::now());
             self.store.put("asset", id, &asset)?;
         }
         Ok(result)
+    }
+    /// Final coordinate preparation, shared by the interpreter and read-only previews.
+    pub fn adapt_action(
+        &self,
+        frame: &Value,
+        params: &Value,
+        located_action: &Value,
+        kind: &str,
+        assets: Option<&HashMap<String, Value>>,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Value> {
+        if !["click", "longPress", "swipe"].contains(&kind) {
+            return Err("此节点没有可预览的动作坐标".into());
+        }
+        let mut action = located_action.clone();
+        let coordinates: &[(&str, &str)] = if kind == "swipe" {
+            &[("x1", "y1"), ("x2", "y2")]
+        } else {
+            &[("x", "y")]
+        };
+        if kind == "swipe" || params.get("x").is_some() {
+            let transform = self.adapt_geometry(frame, params, assets, &cancelled)?;
+            for (x_key, y_key) in coordinates {
+                let (x, y) =
+                    transform.point(n(params, x_key, f64::NAN), n(params, y_key, f64::NAN));
+                action[x_key] = json!(x.round());
+                action[y_key] = json!(y.round());
+            }
+            action["appliedTransform"] = transform.json();
+        }
+        for (x_key, y_key) in coordinates {
+            let x = n(&action, x_key, f64::NAN);
+            let y = n(&action, y_key, f64::NAN);
+            if !x.is_finite()
+                || !y.is_finite()
+                || x < 0.0
+                || y < 0.0
+                || x.round() >= n(frame, "width", 0.0)
+                || y.round() >= n(frame, "height", 0.0)
+            {
+                return Err("适配后的动作坐标超出当前屏幕，没有发送操作".into());
+            }
+        }
+        Ok(action)
+    }
+    pub fn adapt_geometry(
+        &self,
+        frame: &Value,
+        params: &Value,
+        assets: Option<&HashMap<String, Value>>,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<crate::adaptation::Transform> {
+        let viewport = if s(params, "viewportMode") == "blackBars" {
+            self.vision.request(
+                json!({"operation":"viewport","imagePath":frame["path"]}),
+                1,
+                &cancelled,
+            )?["bounds"]
+                .clone()
+        } else {
+            crate::adaptation::full(n(frame, "width", 0.0), n(frame, "height", 0.0))
+        };
+        let a = &params["adaptation"];
+        let found = if s(a, "mode") == "anchor" {
+            let id = s(a, "assetId");
+            let selected = match assets {
+                Some(values) => values.clone(),
+                None => {
+                    let mut values = HashMap::new();
+                    values.insert(id.to_string(), self.store.get("asset", id)?);
+                    values
+                }
+            };
+            // Use this exact frame; nested matching has no ROI or anchor.
+            let result = self.inspect(
+                frame,
+                "match",
+                &json!({"assetIds":[id],"threshold":n(a,"threshold",0.9),"requireUnique":true}),
+                Some(&selected),
+                &cancelled,
+            )?;
+            if !b(&result, "found") {
+                return Err(format!(
+                    "当前页面未找到唯一可信图片锚点（{}），没有发送操作",
+                    s(&result, "reason")
+                ));
+            }
+            Some(result["bounds"].clone())
+        } else {
+            None
+        };
+        crate::adaptation::transform(frame, params, &viewport, found.as_ref())
     }
     /// Reject manual input while a task owns the device and fence a paused run's
     /// cached screenshot. Callers must already hold the device I/O lock.
@@ -551,7 +679,10 @@ impl Core {
     }
     pub fn delete_runs(&self, run_id: Option<&str>) -> Result<Vec<String>> {
         let controls = self.controls.lock().map_err(|e| e.to_string())?;
-        let runs: Vec<Value> = self.store.list("run")?.into_iter()
+        let runs: Vec<Value> = self
+            .store
+            .list("run")?
+            .into_iter()
             .filter(|run| run_id.is_none_or(|id| s(run, "id") == id))
             .collect();
         if runs.iter().any(|run| {

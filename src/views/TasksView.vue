@@ -8,7 +8,12 @@ import type { AssetDefinition, TaskDefinition } from '../types';
 import Icon from '../components/Icon.vue';
 import RunLauncher from '../components/RunLauncher.vue';
 import SchedulesPanel from '../components/SchedulesPanel.vue';
-import { calibrationIssues, referencedAssets, type CalibrationIssue } from '../calibration';
+import {
+  calibrationIssues,
+  referencedAssets,
+  portabilityWarnings,
+  type CalibrationIssue,
+} from '../calibration';
 const calibrationTask = ref<TaskDefinition | null>(null);
 const app = useAppStore(),
   category = ref('all'),
@@ -64,7 +69,7 @@ async function importBundle() {
     if (typeof path !== 'string') return;
     const result = await ipc<ImportResult>('import_task', { path });
     await app.refresh();
-    const summary = `已导入 ${result.tasks.length} 个任务、${result.assets.length} 个素材：${result.verifiedAssetCount} 个直接可用，${result.pendingAssetCount} 个仍需校准（不会自动运行）`;
+    const summary = `已导入 ${result.tasks.length} 个任务、${result.assets.length} 个素材：${result.verifiedAssetCount} 个沿用校准，${result.pendingAssetCount} 个仍需校准（不会自动运行）`;
     if (result.pendingAssetCount) ElMessage.warning(summary);
     else ElMessage.success(summary);
   });
@@ -74,6 +79,7 @@ async function exportBundle(task: TaskDefinition) {
     const referenced = referencedAssets(task, app.tasks, app.assets);
     const pending = referenced.assets.filter((a) => !a.calibrated || !a.verifiedAt);
     const warnings = [
+      ...portabilityWarnings(task, app.tasks),
       ...(pending.length
         ? [
             `包内 ${referenced.assets.length} 个素材中有 ${pending.length} 个尚未校准：${pending
@@ -214,7 +220,7 @@ async function exportBundle(task: TaskDefinition) {
       <Icon name="info" />
       <div>
         <b>任务包包含完整流程和引用素材</b>
-        <p>导入包沿用导出方的素材校准，可直接运行；包内未校准的素材仍需在本机验证。</p>
+        <p>导入包沿用制作方的素材校准与适配规则；运行时自动定位。未校准的素材仍需补充验证。</p>
       </div>
     </div></template
   ><SchedulesPanel v-else />

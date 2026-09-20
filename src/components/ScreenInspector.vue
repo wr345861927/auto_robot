@@ -2,7 +2,7 @@
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import { useAppStore, ipc, attempt, native } from '../store';
-import type { Frame, Rect, UiNode } from '../types';
+import type { Calibration, Frame, Rect, UiNode } from '../types';
 import Icon from './Icon.vue';
 const props = withDefaults(
   defineProps<{
@@ -11,6 +11,8 @@ const props = withDefaults(
     inspectKind?: string;
     initialAssetId?: string;
     inspectParams?: Record<string, any>;
+    calibration?: Calibration;
+    viewportMode?: string;
   }>(),
   { interactive: false },
 );
@@ -192,14 +194,17 @@ function pushTouch(action: string, x: number, y: number) {
   drainTouch();
 }
 function releasePointer(e: PointerEvent) {
-  if (imageEl.value?.hasPointerCapture(e.pointerId)) imageEl.value.releasePointerCapture(e.pointerId);
+  if (imageEl.value?.hasPointerCapture(e.pointerId))
+    imageEl.value.releasePointerCapture(e.pointerId);
 }
 async function capture(fresh = true) {
   if (!props.serial || busy.value || !native) return;
   busy.value = true;
   // 实时操作必须使用视频流：它是唯一具备输入控制通道的低延迟来源。
   const videoOnly = !fresh && (app.settings.screenSource === 'video' || mode.value === 'operate');
-  const value = await attempt(() => ipc<Frame>('capture_screen', { serial: props.serial, fresh, videoOnly }));
+  const value = await attempt(() =>
+    ipc<Frame>('capture_screen', { serial: props.serial, fresh, videoOnly }),
+  );
   if (value && value.serial === props.serial) {
     if (frame.value && (frame.value.width !== value.width || frame.value.height !== value.height)) {
       rect.value = undefined;
@@ -243,12 +248,15 @@ watch(
     if (timer) clearInterval(timer);
     if (value) {
       capture(false);
-      timer = setInterval(() => {
-        // A gesture in progress owns the video session; periodic frames would
-        // contend with input delivery and stall the drag.
-        if (mode.value === 'operate' && (drag.value || touchBusy)) return;
-        capture(false);
-      }, Math.max(500, app.settings.previewIntervalMs));
+      timer = setInterval(
+        () => {
+          // A gesture in progress owns the video session; periodic frames would
+          // contend with input delivery and stall the drag.
+          if (mode.value === 'operate' && (drag.value || touchBusy)) return;
+          capture(false);
+        },
+        Math.max(500, app.settings.previewIntervalMs),
+      );
     }
   },
   { immediate: true },
@@ -396,6 +404,39 @@ async function inspect() {
     inspecting.value = false;
   }
 }
+async function previewAdaptation() {
+  if (!frame.value || !props.inspectParams || inspecting.value) return;
+  auto.value = false;
+  inspecting.value = true;
+  const frameId = frame.value.id;
+  const kind = ['match', 'ocr'].includes(props.inspectKind || '') ? props.inspectKind : 'geometry';
+  try {
+    const value = await attempt(() =>
+      ipc('inspect_frame', {
+        frameId,
+        kind,
+        params: {
+          ...props.inspectParams,
+          previewKind: props.inspectKind,
+          ...(props.calibration
+            ? {
+                calibrationWidth: props.calibration.width,
+                calibrationHeight: props.calibration.height,
+                calibrationViewport: props.calibration.viewport,
+              }
+            : {}),
+          viewportMode: props.viewportMode,
+        },
+      }),
+    );
+    if (frame.value?.id === frameId) {
+      result.value = value;
+      expandedPanels.value = ['inspect'];
+    }
+  } finally {
+    inspecting.value = false;
+  }
+}
 async function uiTree() {
   auto.value = false;
   uiNodes.value =
@@ -441,6 +482,48 @@ function selectUi(ui: UiNode) {
           @pointercancel="cancel"
           @contextmenu.prevent
         />
+        <svg
+          v-if="result && frame"
+          class="adaptation-overlay"
+          :viewBox="`0 0 ${frame.width} ${frame.height}`"
+        >
+          <rect
+            v-if="result.roi || result.bounds"
+            :x="(result.roi || result.bounds).x"
+            :y="(result.roi || result.bounds).y"
+            :width="(result.roi || result.bounds).width"
+            :height="(result.roi || result.bounds).height"
+            fill="none"
+            stroke="#16a34a"
+            stroke-width="4"
+          />
+          <circle
+            v-if="Number.isFinite(result.x) && Number.isFinite(result.y)"
+            :cx="result.x"
+            :cy="result.y"
+            r="10"
+            fill="#16a34a"
+          />
+          <template v-if="Number.isFinite(result.x1)">
+            <line
+              :x1="result.x1"
+              :y1="result.y1"
+              :x2="result.x2"
+              :y2="result.y2"
+              stroke="#16a34a"
+              stroke-width="5"
+            />
+            <circle :cx="result.x1" :cy="result.y1" r="9" fill="#16a34a" />
+            <circle
+              :cx="result.x2"
+              :cy="result.y2"
+              r="9"
+              fill="none"
+              stroke="#16a34a"
+              stroke-width="4"
+            />
+          </template>
+        </svg>
         <div v-if="rect" class="selection-rect" :style="rectStyle" />
         <div v-if="point && !rect" class="selection-point" :style="pointStyle" />
       </div>
@@ -584,8 +667,19 @@ function selectUi(ui: UiNode) {
             @click="inspect"
             >执行{{ inspectTab === 'match' ? '匹配验证' : '文字识别' }}</el-button
           >
+          <el-button
+            v-if="
+              inspectParams &&
+              (['match', 'ocr', 'swipe'].includes(inspectKind || '') ||
+                inspectParams.x !== undefined)
+            "
+            :loading="inspecting"
+            :disabled="!frame || busy"
+            @click="previewAdaptation"
+            >预览当前节点跨设备适配（不发送操作）</el-button
+          >
           <div v-if="result" class="inspection-result">
-            <span class="tiny-label">识别结果</span>
+            <span class="tiny-label">识别 / 适配结果（绿色为当前设备位置）</span>
             <div v-if="result.found !== undefined">
               <b>{{ result.found ? '匹配成功' : '未找到匹配' }}</b> · 分数
               {{ result.score?.toFixed(4) }}
@@ -629,6 +723,14 @@ function selectUi(ui: UiNode) {
   </div>
 </template>
 <style scoped>
+.adaptation-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
+}
 .match-asset-preview {
   margin: 12px 0;
   padding: 12px;
