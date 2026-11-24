@@ -943,8 +943,28 @@
   },
   {
     "group": "cargo",
+    "name": "alloc-no-stdlib-3.0.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "alloc-stdlib-0.2.4",
     "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "alloc-stdlib-0.3.0",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "android_system_properties-0.1.6",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
   },
   {
     "group": "cargo",
@@ -956,7 +976,39 @@
   },
   {
     "group": "cargo",
+    "name": "atk-0.18.2",
+    "files": [
+      "COPYRIGHT",
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "atk-sys-0.18.2",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "atomic-waker-1.1.2",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT",
+      "LICENSE-THIRD-PARTY"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "autocfg-1.5.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "base64-0.21.7",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
@@ -1012,11 +1064,24 @@
   },
   {
     "group": "cargo",
+    "name": "bitflags-2.13.2",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "block-buffer-0.10.4",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
     ]
+  },
+  {
+    "group": "cargo",
+    "name": "block2-0.6.2",
+    "files": []
   },
   {
     "group": "cargo",
@@ -1028,7 +1093,22 @@
   },
   {
     "group": "cargo",
+    "name": "brotli-9.0.0",
+    "files": [
+      "LICENSE.BSD-3-Clause",
+      "LICENSE.MIT"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "brotli-decompressor-5.0.3",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "brotli-decompressor-6.0.1",
     "files": [
       "LICENSE"
     ]
@@ -1082,7 +1162,30 @@
   },
   {
     "group": "cargo",
+    "name": "cairo-rs-0.18.5",
+    "files": [
+      "COPYRIGHT",
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "cairo-sys-rs-0.18.2",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "camino-1.2.5",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "camino-1.2.6",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
@@ -1112,10 +1215,39 @@
   },
   {
     "group": "cargo",
+    "name": "cargo_toml-1.0.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "cc-1.4.5",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "cc-1.9.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "cesu8-1.1.0",
+    "files": [
+      "COPYRIGHT-RUST.txt"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "cfb-0.14.0",
+    "files": [
+      "LICENSE"
     ]
   },
   {
@@ -1127,7 +1259,38 @@
   },
   {
     "group": "cargo",
+    "name": "cfg-expr-0.15.8",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "cfg-if-1.0.4",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "cfg-if-1.0.5",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "cfg_aliases-0.2.2",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "chacha20-0.10.2",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
@@ -1142,7 +1305,47 @@
   },
   {
     "group": "cargo",
+    "name": "combine-4.6.9",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "cookie-0.18.2",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "core-foundation-0.10.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "core-foundation-sys-0.8.7",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "core-graphics-0.25.0",
+    "files": [
+      "COPYRIGHT",
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "core-graphics-types-0.2.0",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
@@ -1158,7 +1361,23 @@
   },
   {
     "group": "cargo",
+    "name": "cpufeatures-0.3.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "crc32fast-1.5.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "crc32fast-1.5.3",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
@@ -1198,6 +1417,13 @@
   },
   {
     "group": "cargo",
+    "name": "cssparser-0.37.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "cssparser-macros-0.6.1",
     "files": [
       "LICENSE"
@@ -1205,7 +1431,22 @@
   },
   {
     "group": "cargo",
+    "name": "cssparser-macros-0.7.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "ctor-0.8.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "ctor-1.0.13",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
@@ -1228,7 +1469,21 @@
   },
   {
     "group": "cargo",
+    "name": "darling-0.24.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "darling_core-0.23.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "darling_core-0.24.1",
     "files": [
       "LICENSE"
     ]
@@ -1242,7 +1497,37 @@
   },
   {
     "group": "cargo",
+    "name": "darling_macro-0.24.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "data-encoding-2.11.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "dbus-0.9.12",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "defmt-1.1.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "defmt-1.2.0",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
@@ -1258,12 +1543,36 @@
   },
   {
     "group": "cargo",
+    "name": "defmt-macros-1.2.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "defmt-parser-1.0.0",
     "files": []
   },
   {
     "group": "cargo",
+    "name": "defmt-parser-1.1.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "deranged-0.5.8",
+    "files": [
+      "LICENSE-Apache",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "deranged-0.5.9",
     "files": [
       "LICENSE-Apache",
       "LICENSE-MIT"
@@ -1301,11 +1610,24 @@
   },
   {
     "group": "cargo",
+    "name": "dirs-7.0.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "dirs-sys-0.5.0",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
     ]
+  },
+  {
+    "group": "cargo",
+    "name": "dispatch2-0.3.1",
+    "files": []
   },
   {
     "group": "cargo",
@@ -1317,7 +1639,24 @@
   },
   {
     "group": "cargo",
+    "name": "dlopen2-0.8.2",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "dlopen2_derive-0.4.3",
+    "files": []
+  },
+  {
+    "group": "cargo",
     "name": "dom_query-0.27.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "dom_query-0.28.0",
     "files": [
       "LICENSE"
     ]
@@ -1385,7 +1724,30 @@
   },
   {
     "group": "cargo",
+    "name": "embed-resource-3.0.12",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "embed_plist-1.2.2",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "equivalent-1.0.2",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "equivalent-1.0.3",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
@@ -1433,7 +1795,23 @@
   },
   {
     "group": "cargo",
+    "name": "field-offset-0.3.6",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "find-msvc-tools-0.1.12",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "find-msvc-tools-0.1.15",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
@@ -1464,6 +1842,30 @@
   },
   {
     "group": "cargo",
+    "name": "foreign-types-0.5.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "foreign-types-macros-0.2.4",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "foreign-types-shared-0.3.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "form_urlencoded-1.2.2",
     "files": [
       "LICENSE-APACHE",
@@ -1472,9 +1874,133 @@
   },
   {
     "group": "cargo",
+    "name": "futures-channel-0.3.34",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "futures-core-0.3.34",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "futures-executor-0.3.34",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "futures-io-0.3.34",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "futures-macro-0.3.34",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "futures-sink-0.3.34",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "futures-task-0.3.34",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "futures-util-0.3.34",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "gdk-0.18.2",
+    "files": [
+      "COPYRIGHT",
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "gdk-pixbuf-0.18.5",
+    "files": [
+      "COPYRIGHT",
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "gdk-pixbuf-sys-0.18.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "gdk-sys-0.18.2",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "gdkwayland-sys-0.18.2",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "gdkx11-0.18.2",
+    "files": [
+      "COPYRIGHT",
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "gdkx11-sys-0.18.2",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "generic-array-0.14.7",
     "files": [
       "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "getrandom-0.2.17",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
     ]
   },
   {
@@ -1495,6 +2021,44 @@
   },
   {
     "group": "cargo",
+    "name": "gio-0.18.4",
+    "files": [
+      "COPYRIGHT",
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "gio-sys-0.18.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "glib-0.18.5",
+    "files": [
+      "COPYRIGHT",
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "glib-macros-0.18.5",
+    "files": [
+      "COPYRIGHT",
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "glib-sys-0.18.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "glob-0.3.4",
     "files": [
       "LICENSE-APACHE",
@@ -1508,6 +2072,36 @@
       "LICENSE-APACHE",
       "LICENSE-MIT",
       "LICENSE.spdx"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "gobject-sys-0.18.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "gtk-0.18.2",
+    "files": [
+      "COPYRIGHT",
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "gtk-sys-0.18.2",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "gtk3-macros-0.18.2",
+    "files": [
+      "COPYRIGHT",
+      "LICENSE"
     ]
   },
   {
@@ -1544,6 +2138,14 @@
   },
   {
     "group": "cargo",
+    "name": "heck-0.4.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "heck-0.5.0",
     "files": [
       "LICENSE-APACHE",
@@ -1560,7 +2162,23 @@
   },
   {
     "group": "cargo",
+    "name": "hmac-0.12.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "html5ever-0.38.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "html5ever-0.39.0",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
@@ -1576,7 +2194,75 @@
   },
   {
     "group": "cargo",
+    "name": "http-body-1.1.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "http-body-util-0.1.5",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "httparse-1.10.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "hyper-1.12.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "hyper-rustls-0.27.10",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-ISC",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "hyper-util-0.1.21",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "iana-time-zone-0.1.65",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "iana-time-zone-haiku-0.1.2",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "ico-0.5.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "ico-0.6.0",
     "files": [
       "LICENSE"
     ]
@@ -1694,6 +2380,21 @@
   },
   {
     "group": "cargo",
+    "name": "infer-0.22.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "ipnet-2.12.2",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "itoa-1.0.18",
     "files": [
       "LICENSE-APACHE",
@@ -1702,7 +2403,29 @@
   },
   {
     "group": "cargo",
+    "name": "javascriptcore-rs-1.1.2",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "javascriptcore-rs-sys-1.1.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "jiff-0.2.35",
+    "files": [
+      "COPYING",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "jiff-0.2.38",
     "files": [
       "COPYING",
       "LICENSE-MIT"
@@ -1718,7 +2441,31 @@
   },
   {
     "group": "cargo",
+    "name": "jiff-core-0.1.1",
+    "files": [
+      "COPYING",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "jiff-static-0.2.38",
+    "files": [
+      "COPYING",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "jiff-tzdb-0.1.8",
+    "files": [
+      "COPYING",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "jiff-tzdb-0.1.9",
     "files": [
       "COPYING",
       "LICENSE-MIT"
@@ -1734,7 +2481,52 @@
   },
   {
     "group": "cargo",
+    "name": "jni-0.21.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "jni-sys-0.3.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "jni-sys-0.4.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "jni-sys-macros-0.4.1",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "js-sys-0.3.106",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "json-patch-3.0.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "json-patch-4.2.0",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
@@ -1750,6 +2542,14 @@
   },
   {
     "group": "cargo",
+    "name": "jsonptr-0.7.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "keyboard-types-0.7.0",
     "files": [
       "LICENSE-APACHE",
@@ -1758,10 +2558,61 @@
   },
   {
     "group": "cargo",
+    "name": "keyboard-types-0.8.3",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "libappindicator-0.9.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "libappindicator-sys-0.9.0",
+    "files": []
+  },
+  {
+    "group": "cargo",
     "name": "libc-0.2.189",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "libc-0.2.191",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "libdbus-sys-0.2.7",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "libloading-0.7.4",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "libredox-0.1.25",
+    "files": [
+      "LICENSE"
     ]
   },
   {
@@ -1796,7 +2647,3726 @@
   },
   {
     "group": "cargo",
+    "name": "lru-slab-0.1.3",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT",
+      "LICENSE-ZLIB"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "markup5ever-0.38.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "markup5ever-0.39.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "memchr-2.8.3",
+    "files": [
+      "COPYING",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "memoffset-0.9.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "mime-0.3.17",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "miniz_oxide-0.8.9",
+    "files": [
+      "LICENSE",
+      "LICENSE-APACHE.md",
+      "LICENSE-MIT.md",
+      "LICENSE-ZLIB.md"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "miniz_oxide-0.9.1",
+    "files": [
+      "LICENSE",
+      "LICENSE-APACHE.md",
+      "LICENSE-MIT.md",
+      "LICENSE-ZLIB.md"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "mio-1.2.3",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "mio-1.2.4",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "moxcms-0.8.1",
+    "files": [
+      "LICENSE-APACHE.md",
+      "LICENSE.md"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "muda-0.19.3",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT",
+      "LICENSE.spdx"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "muda-0.20.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT",
+      "LICENSE.spdx"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "ndk-0.9.0",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "ndk-context-0.1.1",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "ndk-sys-0.6.0+11769913",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "new_debug_unreachable-1.0.6",
+    "files": [
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "num-conv-0.2.2",
+    "files": [
+      "LICENSE-Apache",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "num-traits-0.2.19",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "num_enum-0.7.6",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-BSD",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "num_enum_derive-0.7.6",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-BSD",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "objc2-0.6.5",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "objc2-app-kit-0.3.2",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "objc2-cloud-kit-0.3.2",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "objc2-core-data-0.3.2",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "objc2-core-foundation-0.3.2",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "objc2-core-graphics-0.3.2",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "objc2-core-image-0.3.2",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "objc2-core-location-0.3.2",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "objc2-core-text-0.3.2",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "objc2-encode-4.1.0",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "objc2-exception-helper-0.1.1",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "objc2-foundation-0.3.2",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "objc2-io-surface-0.3.2",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "objc2-quartz-core-0.3.2",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "objc2-ui-kit-0.3.2",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "objc2-user-notifications-0.3.2",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "objc2-web-kit-0.3.2",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "once_cell-1.21.4",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "option-ext-0.2.0",
+    "files": [
+      "LICENSE.txt"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "pango-0.18.3",
+    "files": [
+      "COPYRIGHT",
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "pango-sys-0.18.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "parking_lot-0.12.5",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "parking_lot_core-0.9.12",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "percent-encoding-2.3.2",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "phf-0.13.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "phf_codegen-0.13.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "phf_generator-0.13.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "phf_macros-0.13.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "phf_shared-0.13.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "pin-project-lite-0.2.17",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "pkg-config-0.3.34",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "plist-1.10.1",
+    "files": [
+      "LICENCE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "plist-1.10.3",
+    "files": [
+      "LICENCE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "png-0.17.16",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "png-0.18.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "portable-atomic-1.15.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "portable-atomic-util-0.2.8",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "potential_utf-0.1.6",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "powerfmt-0.2.0",
+    "files": [
+      "LICENSE-Apache",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "powerfmt-0.2.1",
+    "files": [
+      "LICENSE-Apache",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "ppv-lite86-0.2.21",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "precomputed-hash-0.1.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "proc-macro-crate-1.3.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "proc-macro-crate-2.0.2",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "proc-macro-crate-3.5.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "proc-macro-error-1.0.4",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "proc-macro-error-attr-1.0.4",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "proc-macro2-1.0.107",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "pxfm-0.1.30",
+    "files": [
+      "LICENSE-APACHE.md",
+      "LICENSE.md"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "quick-error-2.0.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "quick-xml-0.42.0",
+    "files": [
+      "LICENSE-MIT.md"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "quinn-0.11.12",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "quinn-proto-0.11.19",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "quinn-udp-0.5.16",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "quote-1.0.47",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "r-efi-5.3.0",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "r-efi-6.0.0",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "rand-0.10.3",
+    "files": [
+      "COPYRIGHT",
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "rand-0.9.5",
+    "files": [
+      "COPYRIGHT",
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "rand_chacha-0.9.0",
+    "files": [
+      "COPYRIGHT",
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "rand_core-0.10.1",
+    "files": [
+      "COPYRIGHT",
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "rand_core-0.9.5",
+    "files": [
+      "COPYRIGHT",
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "rand_pcg-0.10.2",
+    "files": [
+      "COPYRIGHT",
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "raw-window-handle-0.6.2",
+    "files": [
+      "LICENSE-APACHE.md",
+      "LICENSE-MIT.md",
+      "LICENSE-ZLIB.md"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "redox_syscall-0.5.18",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "redox_users-0.5.3",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "ref-cast-1.0.27",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "ref-cast-impl-1.0.27",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "regex-1.13.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "regex-automata-0.4.18",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "regex-syntax-0.8.11",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "reqwest-0.12.28",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "reqwest-0.13.5",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "rfd-0.16.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "rfd-0.17.2",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "ring-0.17.14",
+    "files": [
+      "LICENSE",
+      "LICENSE-BoringSSL",
+      "LICENSE-other-bits"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "roxmltree-0.20.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "rusqlite-0.32.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "rustc-hash-2.1.3",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "rustc_version-0.4.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "rustls-0.23.46",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-ISC",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "rustls-pki-types-1.15.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "rustls-webpki-0.103.16",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "rustversion-1.0.23",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "ryu-1.0.23",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-BOOST"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "same-file-1.0.6",
+    "files": [
+      "COPYING",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "schemars-0.8.22",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "schemars-0.9.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "schemars-1.2.2",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "schemars-1.2.3",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "schemars_derive-0.8.22",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "scopeguard-1.2.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "selectors-0.36.1",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "selectors-0.38.0",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "semver-1.0.28",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "serde-1.0.229",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "serde-untagged-0.1.9",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "serde_core-1.0.229",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "serde_derive-1.0.229",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "serde_derive_internals-0.29.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "serde_json-1.0.151",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "serde_json-1.0.154",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "serde_repr-0.1.21",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "serde_spanned-0.6.9",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "serde_spanned-1.1.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "serde_spanned-1.1.2",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "serde_urlencoded-0.7.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "serde_with-3.22.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "serde_with-3.24.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "serde_with_macros-3.22.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "serde_with_macros-3.24.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "serialize-to-javascript-0.1.2",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "serialize-to-javascript-impl-0.1.2",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "servo_arc-0.4.3",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "sha1-0.10.7",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "sha2-0.10.9",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "shlex-2.0.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "simd-adler32-0.3.10",
+    "files": [
+      "LICENSE.md"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "siphasher-1.0.3",
+    "files": [
+      "COPYING"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "siphasher-1.0.4",
+    "files": [
+      "COPYING",
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "slab-0.4.12",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "smallvec-1.16.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "smallvec-1.16.3",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "socket2-0.6.5",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "softbuffer-0.4.8",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "soup3-0.5.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "soup3-sys-0.5.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "stable_deref_trait-1.2.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "static_vcruntime-3.0.0",
+    "files": [
+      "LICENSE",
+      "LICENSE-APACHE",
+      "LICENSE-MIT",
+      "LICENSE-ZLIB"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "string_cache-0.9.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "string_cache_codegen-0.6.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "strsim-0.11.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "subtle-2.6.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "swift-rs-1.0.9",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "syn-1.0.109",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "syn-2.0.119",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "syn-3.0.5",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "syn-3.0.6",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "syn-3.0.9",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "sync_wrapper-1.0.2",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "synstructure-0.13.2",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "synstructure-0.14.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "system-deps-6.2.2",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tao-0.35.3",
+    "files": [
+      "LICENSE",
+      "LICENSE.spdx"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tao-0.37.1",
+    "files": [
+      "LICENSE",
+      "LICENSE.spdx"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tao-macros-0.1.4",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT",
+      "LICENSE.spdx"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "target-lexicon-0.12.16",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tauri-2.11.5",
+    "files": [
+      "LICENSE_APACHE-2.0",
+      "LICENSE_MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tauri-2.12.5",
+    "files": [
+      "LICENSE-APACHE-2.0",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tauri-build-2.6.3",
+    "files": [
+      "LICENSE_APACHE-2.0",
+      "LICENSE_MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tauri-build-2.7.4",
+    "files": [
+      "LICENSE-APACHE-2.0",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tauri-codegen-2.6.3",
+    "files": [
+      "LICENSE_APACHE-2.0",
+      "LICENSE_MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tauri-codegen-2.7.4",
+    "files": [
+      "LICENSE-APACHE-2.0",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tauri-macros-2.6.3",
+    "files": [
+      "LICENSE_APACHE-2.0",
+      "LICENSE_MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tauri-macros-2.7.4",
+    "files": [
+      "LICENSE-APACHE-2.0",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tauri-plugin-2.6.3",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "tauri-plugin-2.7.2",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "tauri-plugin-dialog-2.7.3",
+    "files": [
+      "LICENSE.spdx",
+      "LICENSE_APACHE-2.0",
+      "LICENSE_MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tauri-plugin-dialog-2.8.4",
+    "files": [
+      "LICENSE.spdx",
+      "LICENSE_APACHE-2.0",
+      "LICENSE_MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tauri-plugin-fs-2.5.2",
+    "files": [
+      "LICENSE.spdx",
+      "LICENSE_APACHE-2.0",
+      "LICENSE_MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tauri-plugin-fs-2.7.1",
+    "files": [
+      "LICENSE.spdx",
+      "LICENSE_APACHE-2.0",
+      "LICENSE_MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tauri-plugin-global-shortcut-2.3.2",
+    "files": [
+      "LICENSE.spdx",
+      "LICENSE_APACHE-2.0",
+      "LICENSE_MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tauri-plugin-single-instance-2.4.4",
+    "files": [
+      "LICENSE.spdx",
+      "LICENSE_APACHE-2.0",
+      "LICENSE_MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tauri-runtime-2.11.3",
+    "files": [
+      "LICENSE_APACHE-2.0",
+      "LICENSE_MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tauri-runtime-2.12.2",
+    "files": [
+      "LICENSE-APACHE-2.0",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tauri-runtime-wry-2.11.4",
+    "files": [
+      "LICENSE_APACHE-2.0",
+      "LICENSE_MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tauri-runtime-wry-2.12.3",
+    "files": [
+      "LICENSE-APACHE-2.0",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tauri-utils-2.10.2",
+    "files": [
+      "LICENSE-APACHE-2.0",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tauri-utils-2.9.3",
+    "files": [
+      "LICENSE_APACHE-2.0",
+      "LICENSE_MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tauri-winres-0.3.6",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tauri-winres-0.3.7",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tendril-0.5.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "thiserror-1.0.69",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "thiserror-2.0.20",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "thiserror-2.0.21",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "thiserror-impl-1.0.69",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "thiserror-impl-2.0.20",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "thiserror-impl-2.0.21",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "time-0.3.55",
+    "files": [
+      "LICENSE-Apache",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "time-core-0.1.9",
+    "files": [
+      "LICENSE-Apache",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "time-macros-0.2.32",
+    "files": [
+      "LICENSE-Apache",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tinystr-0.8.4",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tinyvec-1.13.2",
+    "files": [
+      "LICENSE-APACHE.md",
+      "LICENSE-MIT.md",
+      "LICENSE-ZLIB.md"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tinyvec-1.13.3",
+    "files": [
+      "LICENSE-APACHE.md",
+      "LICENSE-MIT.md",
+      "LICENSE-ZLIB.md"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tinyvec_macros-0.1.1",
+    "files": [
+      "LICENSE-APACHE.md",
+      "LICENSE-MIT.md",
+      "LICENSE-ZLIB.md"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tokio-1.53.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tokio-1.54.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tokio-macros-2.7.2",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tokio-rustls-0.26.6",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tokio-tungstenite-0.26.2",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tokio-util-0.7.20",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "toml-0.8.2",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "toml-0.9.12+spec-1.1.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "toml-1.1.5+spec-1.1.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "toml-1.1.8+spec-1.1.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "toml_datetime-0.6.3",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "toml_datetime-0.7.5+spec-1.1.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "toml_datetime-1.1.1+spec-1.1.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "toml_datetime-1.1.2+spec-1.1.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "toml_edit-0.19.15",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "toml_edit-0.20.2",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "toml_edit-0.25.17+spec-1.1.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "toml_parser-1.1.3+spec-1.1.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "toml_parser-1.1.5+spec-1.1.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "toml_writer-1.1.2+spec-1.1.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "toml_writer-1.1.3+spec-1.1.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tower-0.5.3",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tower-http-0.6.11",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tower-layer-0.3.3",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tower-service-0.3.3",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tracing-0.1.44",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tracing-attributes-0.1.31",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tracing-core-0.1.36",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tray-icon-0.24.2",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT",
+      "LICENSE.spdx"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tray-icon-0.25.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT",
+      "LICENSE.spdx"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "try-lock-0.2.5",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tungstenite-0.26.2",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "typeid-1.0.3",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "typenum-1.20.1",
+    "files": [
+      "LICENSE",
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "unic-char-property-0.9.0",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "unic-char-range-0.9.0",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "unic-common-0.9.0",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "unic-ucd-ident-0.9.0",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "unic-ucd-version-0.9.0",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "unicode-ident-1.0.24",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT",
+      "LICENSE-UNICODE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "unicode-ident-1.0.26",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT",
+      "LICENSE-UNICODE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "unicode-ident-1.0.27",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT",
+      "LICENSE-UNICODE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "unicode-segmentation-1.13.3",
+    "files": [
+      "COPYRIGHT",
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "untrusted-0.9.0",
+    "files": [
+      "LICENSE.txt"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "url-2.5.8",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "urlpattern-0.3.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "urlpattern-0.6.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "utf-8-0.7.6",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "utf8_iter-1.0.4",
+    "files": [
+      "COPYRIGHT",
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "uuid-1.26.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "uuid-1.28.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "vcpkg-0.2.15",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "version-compare-0.2.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "version_check-0.9.5",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "vswhom-0.1.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "vswhom-sys-0.1.3",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "walkdir-2.5.0",
+    "files": [
+      "COPYING",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "want-0.3.2",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "wasi-0.11.1+wasi-snapshot-preview1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-Apache-2.0_WITH_LLVM-exception",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "wasip2-1.0.4+wasi-0.2.12",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-Apache-2.0_WITH_LLVM-exception",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "wasm-bindgen-0.2.129",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "wasm-bindgen-futures-0.4.79",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "wasm-bindgen-macro-0.2.129",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "wasm-bindgen-macro-support-0.2.129",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "wasm-bindgen-shared-0.2.129",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "wasm-streams-0.5.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "web-sys-0.3.106",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "web-time-1.1.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "webkit2gtk-2.0.2",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "webkit2gtk-sys-2.0.2",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "webpki-roots-0.26.11",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "webpki-roots-1.0.10",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "webview2-com-0.38.2",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "webview2-com-0.39.1",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "webview2-com-macros-0.8.1",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "webview2-com-sys-0.38.2",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "webview2-com-sys-0.39.1",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "web_atoms-0.2.6",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "winapi-0.3.9",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "winapi-i686-pc-windows-gnu-0.4.0",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "winapi-util-0.1.11",
+    "files": [
+      "COPYING",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "winapi-x86_64-pc-windows-gnu-0.4.0",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "window-vibrancy-0.6.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT",
+      "LICENSE.spdx"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "window-vibrancy-0.8.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT",
+      "LICENSE.spdx"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows-0.61.3",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows-0.62.2",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows-collections-0.2.0",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows-collections-0.3.2",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows-core-0.61.2",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows-core-0.62.2",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows-future-0.2.1",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows-future-0.3.2",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows-implement-0.60.2",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows-interface-0.59.3",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows-link-0.1.3",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows-link-0.2.1",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows-numerics-0.2.0",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows-numerics-0.3.1",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows-result-0.3.4",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows-result-0.4.1",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows-strings-0.4.2",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows-strings-0.5.1",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows-sys-0.45.0",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows-sys-0.52.0",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows-sys-0.59.0",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows-sys-0.60.2",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows-sys-0.61.2",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows-targets-0.42.2",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows-targets-0.52.6",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows-targets-0.53.5",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows-threading-0.1.0",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows-threading-0.2.1",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows-version-0.1.7",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows_aarch64_gnullvm-0.42.2",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows_aarch64_gnullvm-0.52.6",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows_aarch64_msvc-0.42.2",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows_aarch64_msvc-0.52.6",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows_i686_gnu-0.42.2",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows_i686_gnu-0.52.6",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows_i686_gnullvm-0.52.6",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows_i686_msvc-0.42.2",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows_i686_msvc-0.52.6",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows_x86_64_gnu-0.42.2",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows_x86_64_gnu-0.52.6",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows_x86_64_gnullvm-0.42.2",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows_x86_64_gnullvm-0.52.6",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows_x86_64_msvc-0.42.2",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows_x86_64_msvc-0.52.6",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "windows_x86_64_msvc-0.53.1",
+    "files": [
+      "license-apache-2.0",
+      "license-mit"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "winnow-0.5.40",
+    "files": [
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "winnow-0.7.15",
+    "files": [
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "winnow-1.0.4",
+    "files": [
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "winreg-0.55.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "winreg-0.56.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "wit-bindgen-0.57.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-Apache-2.0_WITH_LLVM-exception",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "writeable-0.6.4",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "wry-0.55.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT",
+      "LICENSE.spdx"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "wry-0.57.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT",
+      "LICENSE.spdx"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "x11-2.21.0",
+    "files": [
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "x11-dl-2.21.0",
+    "files": [
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "yoke-0.8.3",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "yoke-derive-0.8.2",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "yoke-derive-0.8.4",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "zerocopy-0.8.56",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-BSD",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "zerocopy-0.8.63",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-BSD",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "zerocopy-derive-0.8.63",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-BSD",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "zerofrom-0.1.8",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "zerofrom-derive-0.1.7",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "zerofrom-derive-0.1.8",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "zeroize-1.9.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "zerotrie-0.2.5",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "zerovec-0.11.8",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "zerovec-derive-0.11.6",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "zip-2.4.2",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "zlib-rs-0.6.7",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "zlib-rs-0.6.8",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "zmij-1.0.23",
+    "files": [
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "zopfli-0.8.3",
+    "files": [
+      "COPYING"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "zune-core-0.5.3",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT",
+      "LICENSE-ZLIB"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "zune-jpeg-0.5.15",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT",
+      "LICENSE-ZLIB"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "adler2-2.0.1",
+    "files": [
+      "LICENSE-0BSD",
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "aho-corasick-1.1.5",
+    "files": [
+      "COPYING",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "alloc-no-stdlib-3.0.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "alloc-stdlib-0.3.0",
+    "files": []
+  },
+  {
+    "group": "cargo",
+    "name": "anyhow-1.0.104",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "atomic-waker-1.1.2",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT",
+      "LICENSE-THIRD-PARTY"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "autocfg-1.5.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "base64-0.22.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "base64-0.23.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "bit-set-0.8.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "bit-vec-0.8.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "bitflags-1.3.2",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "bitflags-2.13.2",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "block-buffer-0.10.4",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "brotli-9.0.0",
+    "files": [
+      "LICENSE.BSD-3-Clause",
+      "LICENSE.MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "brotli-decompressor-6.0.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "bs58-0.5.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "byteorder-1.5.0",
+    "files": [
+      "COPYING",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "bytes-1.12.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "camino-1.2.6",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "cargo-platform-0.1.9",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "cargo_metadata-0.19.2",
+    "files": [
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "cargo_toml-1.0.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "cc-1.9.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "cfb-0.14.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "cfg-if-1.0.5",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "cfg_aliases-0.2.2",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "chacha20-0.10.2",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "chrono-0.4.45",
+    "files": [
+      "LICENSE.txt"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "cookie-0.18.2",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "cpufeatures-0.2.17",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "cpufeatures-0.3.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "crc32fast-1.5.3",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "crossbeam-channel-0.5.17",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT",
+      "LICENSE-THIRD-PARTY"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "crossbeam-utils-0.8.23",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "crypto-common-0.1.7",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "cssparser-0.37.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "cssparser-macros-0.7.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "ctor-1.0.13",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "darling-0.24.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "darling_core-0.24.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "darling_macro-0.24.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "data-encoding-2.11.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "defmt-1.2.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "defmt-macros-1.2.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "defmt-parser-1.1.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "deranged-0.5.9",
+    "files": [
+      "LICENSE-Apache",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "derive_more-2.1.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "derive_more-impl-2.1.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "digest-0.10.7",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "dirs-7.0.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "dirs-sys-0.5.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "displaydoc-0.2.7",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "dom_query-0.28.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "dpi-0.1.2",
+    "files": [
+      "LICENSE",
+      "LICENSE-LIBM-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "dtoa-1.0.11",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "dtoa-short-0.3.5",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "dunce-1.0.5",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "dyn-clone-1.0.20",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "embed-resource-3.0.12",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "equivalent-1.0.3",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "erased-serde-0.4.10",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "fastrand-2.5.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "fdeflate-0.3.7",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "find-msvc-tools-0.1.15",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "flate2-1.1.10",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "fnv-1.0.7",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "foldhash-0.2.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "form_urlencoded-1.2.2",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "futures-channel-0.3.34",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "futures-core-0.3.34",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "futures-io-0.3.34",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "futures-macro-0.3.34",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "futures-sink-0.3.34",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "futures-task-0.3.34",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "futures-util-0.3.34",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "generic-array-0.14.7",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "getrandom-0.2.17",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "getrandom-0.3.4",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "getrandom-0.4.3",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "glob-0.3.4",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "hashbrown-0.12.3",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "hashbrown-0.17.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "heck-0.5.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "hex-0.4.3",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "hmac-0.12.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "html5ever-0.39.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "http-1.5.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "http-body-1.1.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "http-body-util-0.1.5",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "httparse-1.10.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "hyper-1.12.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "hyper-rustls-0.27.10",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-ISC",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "hyper-util-0.1.21",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "ico-0.6.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "icu_collections-2.3.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "icu_locale_core-2.3.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "icu_normalizer-2.3.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "icu_normalizer_data-2.3.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "icu_properties-2.3.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "icu_properties_data-2.3.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "icu_provider-2.3.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "ident_case-1.0.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "idna-1.1.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "idna_adapter-1.2.2",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "indexmap-1.9.3",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "indexmap-2.14.2",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "infer-0.22.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "ipnet-2.12.2",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "itoa-1.0.18",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "jiff-0.2.38",
+    "files": [
+      "COPYING",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "jiff-core-0.1.1",
+    "files": [
+      "COPYING",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "jiff-tzdb-0.1.9",
+    "files": [
+      "COPYING",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "jiff-tzdb-platform-0.1.3",
+    "files": [
+      "COPYING",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "json-patch-4.2.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "jsonptr-0.7.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "keyboard-types-0.8.3",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "libc-0.2.191",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "litemap-0.8.3",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "lock_api-0.4.14",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "log-0.4.34",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "lru-slab-0.1.3",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT",
+      "LICENSE-ZLIB"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "markup5ever-0.39.0",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
@@ -1840,22 +6410,14 @@
   },
   {
     "group": "cargo",
-    "name": "mio-1.2.3",
+    "name": "mio-1.2.4",
     "files": [
       "LICENSE"
     ]
   },
   {
     "group": "cargo",
-    "name": "moxcms-0.8.1",
-    "files": [
-      "LICENSE-APACHE.md",
-      "LICENSE.md"
-    ]
-  },
-  {
-    "group": "cargo",
-    "name": "muda-0.19.3",
+    "name": "muda-0.20.0",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT",
@@ -1969,25 +6531,9 @@
   },
   {
     "group": "cargo",
-    "name": "pkg-config-0.3.34",
-    "files": [
-      "LICENSE-APACHE",
-      "LICENSE-MIT"
-    ]
-  },
-  {
-    "group": "cargo",
-    "name": "plist-1.10.1",
+    "name": "plist-1.10.3",
     "files": [
       "LICENCE"
-    ]
-  },
-  {
-    "group": "cargo",
-    "name": "png-0.17.16",
-    "files": [
-      "LICENSE-APACHE",
-      "LICENSE-MIT"
     ]
   },
   {
@@ -2007,9 +6553,17 @@
   },
   {
     "group": "cargo",
-    "name": "powerfmt-0.2.0",
+    "name": "powerfmt-0.2.1",
     "files": [
       "LICENSE-Apache",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "ppv-lite86-0.2.21",
+    "files": [
+      "LICENSE-APACHE",
       "LICENSE-MIT"
     ]
   },
@@ -2030,22 +6584,6 @@
   },
   {
     "group": "cargo",
-    "name": "pxfm-0.1.30",
-    "files": [
-      "LICENSE-APACHE.md",
-      "LICENSE.md"
-    ]
-  },
-  {
-    "group": "cargo",
-    "name": "quick-error-2.0.1",
-    "files": [
-      "LICENSE-APACHE",
-      "LICENSE-MIT"
-    ]
-  },
-  {
-    "group": "cargo",
     "name": "quick-xml-0.42.0",
     "files": [
       "LICENSE-MIT.md"
@@ -2053,8 +6591,86 @@
   },
   {
     "group": "cargo",
+    "name": "quinn-0.11.12",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "quinn-proto-0.11.19",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "quinn-udp-0.5.16",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "quote-1.0.47",
     "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "rand-0.10.3",
+    "files": [
+      "COPYRIGHT",
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "rand-0.9.5",
+    "files": [
+      "COPYRIGHT",
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "rand_chacha-0.9.0",
+    "files": [
+      "COPYRIGHT",
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "rand_core-0.10.1",
+    "files": [
+      "COPYRIGHT",
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "rand_core-0.9.5",
+    "files": [
+      "COPYRIGHT",
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "rand_pcg-0.10.2",
+    "files": [
+      "COPYRIGHT",
       "LICENSE-APACHE",
       "LICENSE-MIT"
     ]
@@ -2110,14 +6726,7 @@
   },
   {
     "group": "cargo",
-    "name": "rfd-0.16.0",
-    "files": [
-      "LICENSE"
-    ]
-  },
-  {
-    "group": "cargo",
-    "name": "roxmltree-0.20.0",
+    "name": "reqwest-0.12.28",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
@@ -2125,9 +6734,11 @@
   },
   {
     "group": "cargo",
-    "name": "rusqlite-0.32.1",
+    "name": "ring-0.17.14",
     "files": [
-      "LICENSE"
+      "LICENSE",
+      "LICENSE-BoringSSL",
+      "LICENSE-other-bits"
     ]
   },
   {
@@ -2144,6 +6755,38 @@
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "rustls-0.23.46",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-ISC",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "rustls-pki-types-1.15.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "rustls-webpki-0.103.16",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "ryu-1.0.23",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-BOOST"
     ]
   },
   {
@@ -2170,7 +6813,7 @@
   },
   {
     "group": "cargo",
-    "name": "schemars-1.2.2",
+    "name": "schemars-1.2.3",
     "files": [
       "LICENSE"
     ]
@@ -2192,7 +6835,7 @@
   },
   {
     "group": "cargo",
-    "name": "selectors-0.36.1",
+    "name": "selectors-0.38.0",
     "files": []
   },
   {
@@ -2245,7 +6888,7 @@
   },
   {
     "group": "cargo",
-    "name": "serde_json-1.0.151",
+    "name": "serde_json-1.0.154",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
@@ -2261,7 +6904,7 @@
   },
   {
     "group": "cargo",
-    "name": "serde_spanned-1.1.1",
+    "name": "serde_spanned-1.1.2",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
@@ -2269,7 +6912,7 @@
   },
   {
     "group": "cargo",
-    "name": "serde_with-3.22.0",
+    "name": "serde_urlencoded-0.7.1",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
@@ -2277,7 +6920,15 @@
   },
   {
     "group": "cargo",
-    "name": "serde_with_macros-3.22.0",
+    "name": "serde_with-3.24.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "serde_with_macros-3.24.0",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
@@ -2309,6 +6960,14 @@
   },
   {
     "group": "cargo",
+    "name": "sha1-0.10.7",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "sha2-0.10.9",
     "files": [
       "LICENSE-APACHE",
@@ -2332,14 +6991,23 @@
   },
   {
     "group": "cargo",
-    "name": "siphasher-1.0.3",
+    "name": "siphasher-1.0.4",
     "files": [
-      "COPYING"
+      "COPYING",
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
     ]
   },
   {
     "group": "cargo",
-    "name": "smallvec-1.16.0",
+    "name": "slab-0.4.12",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "smallvec-1.16.3",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
@@ -2371,6 +7039,16 @@
   },
   {
     "group": "cargo",
+    "name": "static_vcruntime-3.0.0",
+    "files": [
+      "LICENSE",
+      "LICENSE-APACHE",
+      "LICENSE-MIT",
+      "LICENSE-ZLIB"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "string_cache-0.9.0",
     "files": [
       "LICENSE-APACHE",
@@ -2394,6 +7072,13 @@
   },
   {
     "group": "cargo",
+    "name": "subtle-2.6.1",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "syn-2.0.119",
     "files": [
       "LICENSE-APACHE",
@@ -2402,7 +7087,7 @@
   },
   {
     "group": "cargo",
-    "name": "syn-3.0.5",
+    "name": "syn-3.0.9",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
@@ -2410,14 +7095,21 @@
   },
   {
     "group": "cargo",
-    "name": "synstructure-0.13.2",
+    "name": "sync_wrapper-1.0.2",
     "files": [
       "LICENSE"
     ]
   },
   {
     "group": "cargo",
-    "name": "tao-0.35.3",
+    "name": "synstructure-0.14.0",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tao-0.37.1",
     "files": [
       "LICENSE",
       "LICENSE.spdx"
@@ -2425,104 +7117,63 @@
   },
   {
     "group": "cargo",
-    "name": "tauri-2.11.5",
+    "name": "tauri-2.12.5",
     "files": [
-      "LICENSE_APACHE-2.0",
-      "LICENSE_MIT"
+      "LICENSE-APACHE-2.0",
+      "LICENSE-MIT"
     ]
   },
   {
     "group": "cargo",
-    "name": "tauri-build-2.6.3",
+    "name": "tauri-build-2.7.4",
     "files": [
-      "LICENSE_APACHE-2.0",
-      "LICENSE_MIT"
+      "LICENSE-APACHE-2.0",
+      "LICENSE-MIT"
     ]
   },
   {
     "group": "cargo",
-    "name": "tauri-codegen-2.6.3",
+    "name": "tauri-codegen-2.7.4",
     "files": [
-      "LICENSE_APACHE-2.0",
-      "LICENSE_MIT"
+      "LICENSE-APACHE-2.0",
+      "LICENSE-MIT"
     ]
   },
   {
     "group": "cargo",
-    "name": "tauri-macros-2.6.3",
+    "name": "tauri-macros-2.7.4",
     "files": [
-      "LICENSE_APACHE-2.0",
-      "LICENSE_MIT"
+      "LICENSE-APACHE-2.0",
+      "LICENSE-MIT"
     ]
   },
   {
     "group": "cargo",
-    "name": "tauri-plugin-2.6.3",
-    "files": []
-  },
-  {
-    "group": "cargo",
-    "name": "tauri-plugin-dialog-2.7.3",
+    "name": "tauri-runtime-2.12.2",
     "files": [
-      "LICENSE.spdx",
-      "LICENSE_APACHE-2.0",
-      "LICENSE_MIT"
+      "LICENSE-APACHE-2.0",
+      "LICENSE-MIT"
     ]
   },
   {
     "group": "cargo",
-    "name": "tauri-plugin-fs-2.5.2",
+    "name": "tauri-runtime-wry-2.12.3",
     "files": [
-      "LICENSE.spdx",
-      "LICENSE_APACHE-2.0",
-      "LICENSE_MIT"
+      "LICENSE-APACHE-2.0",
+      "LICENSE-MIT"
     ]
   },
   {
     "group": "cargo",
-    "name": "tauri-plugin-global-shortcut-2.3.2",
+    "name": "tauri-utils-2.10.2",
     "files": [
-      "LICENSE.spdx",
-      "LICENSE_APACHE-2.0",
-      "LICENSE_MIT"
+      "LICENSE-APACHE-2.0",
+      "LICENSE-MIT"
     ]
   },
   {
     "group": "cargo",
-    "name": "tauri-plugin-single-instance-2.4.4",
-    "files": [
-      "LICENSE.spdx",
-      "LICENSE_APACHE-2.0",
-      "LICENSE_MIT"
-    ]
-  },
-  {
-    "group": "cargo",
-    "name": "tauri-runtime-2.11.3",
-    "files": [
-      "LICENSE_APACHE-2.0",
-      "LICENSE_MIT"
-    ]
-  },
-  {
-    "group": "cargo",
-    "name": "tauri-runtime-wry-2.11.4",
-    "files": [
-      "LICENSE_APACHE-2.0",
-      "LICENSE_MIT"
-    ]
-  },
-  {
-    "group": "cargo",
-    "name": "tauri-utils-2.9.3",
-    "files": [
-      "LICENSE_APACHE-2.0",
-      "LICENSE_MIT"
-    ]
-  },
-  {
-    "group": "cargo",
-    "name": "tauri-winres-0.3.6",
+    "name": "tauri-winres-0.3.7",
     "files": [
       "LICENSE"
     ]
@@ -2537,7 +7188,7 @@
   },
   {
     "group": "cargo",
-    "name": "thiserror-1.0.69",
+    "name": "thiserror-2.0.21",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
@@ -2545,23 +7196,7 @@
   },
   {
     "group": "cargo",
-    "name": "thiserror-2.0.20",
-    "files": [
-      "LICENSE-APACHE",
-      "LICENSE-MIT"
-    ]
-  },
-  {
-    "group": "cargo",
-    "name": "thiserror-impl-1.0.69",
-    "files": [
-      "LICENSE-APACHE",
-      "LICENSE-MIT"
-    ]
-  },
-  {
-    "group": "cargo",
-    "name": "thiserror-impl-2.0.20",
+    "name": "thiserror-impl-2.0.21",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
@@ -2600,7 +7235,7 @@
   },
   {
     "group": "cargo",
-    "name": "tinyvec-1.13.2",
+    "name": "tinyvec-1.13.3",
     "files": [
       "LICENSE-APACHE.md",
       "LICENSE-MIT.md",
@@ -2609,23 +7244,21 @@
   },
   {
     "group": "cargo",
-    "name": "tinyvec_macros-0.1.1",
-    "files": [
-      "LICENSE-APACHE.md",
-      "LICENSE-MIT.md",
-      "LICENSE-ZLIB.md"
-    ]
-  },
-  {
-    "group": "cargo",
-    "name": "tokio-1.53.1",
+    "name": "tokio-1.54.1",
     "files": [
       "LICENSE"
     ]
   },
   {
     "group": "cargo",
-    "name": "toml-0.9.12+spec-1.1.0",
+    "name": "tokio-macros-2.7.2",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tokio-rustls-0.26.6",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
@@ -2633,7 +7266,14 @@
   },
   {
     "group": "cargo",
-    "name": "toml-1.1.5+spec-1.1.0",
+    "name": "tokio-tungstenite-0.26.2",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "toml-1.1.8+spec-1.1.0",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
@@ -2641,7 +7281,7 @@
   },
   {
     "group": "cargo",
-    "name": "toml_datetime-0.7.5+spec-1.1.0",
+    "name": "toml_datetime-1.1.2+spec-1.1.0",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
@@ -2649,7 +7289,7 @@
   },
   {
     "group": "cargo",
-    "name": "toml_datetime-1.1.1+spec-1.1.0",
+    "name": "toml_parser-1.1.5+spec-1.1.0",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
@@ -2657,7 +7297,7 @@
   },
   {
     "group": "cargo",
-    "name": "toml_parser-1.1.3+spec-1.1.0",
+    "name": "toml_writer-1.1.3+spec-1.1.0",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
@@ -2665,22 +7305,35 @@
   },
   {
     "group": "cargo",
-    "name": "toml_writer-1.1.2+spec-1.1.0",
+    "name": "tower-0.5.3",
     "files": [
-      "LICENSE-APACHE",
-      "LICENSE-MIT"
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tower-http-0.6.11",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tower-layer-0.3.3",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tower-service-0.3.3",
+    "files": [
+      "LICENSE"
     ]
   },
   {
     "group": "cargo",
     "name": "tracing-0.1.44",
-    "files": [
-      "LICENSE"
-    ]
-  },
-  {
-    "group": "cargo",
-    "name": "tracing-attributes-0.1.31",
     "files": [
       "LICENSE"
     ]
@@ -2694,11 +7347,26 @@
   },
   {
     "group": "cargo",
-    "name": "tray-icon-0.24.2",
+    "name": "tray-icon-0.25.1",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT",
       "LICENSE.spdx"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "try-lock-0.2.5",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "tungstenite-0.26.2",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
     ]
   },
   {
@@ -2720,32 +7388,7 @@
   },
   {
     "group": "cargo",
-    "name": "unic-char-property-0.9.0",
-    "files": []
-  },
-  {
-    "group": "cargo",
-    "name": "unic-char-range-0.9.0",
-    "files": []
-  },
-  {
-    "group": "cargo",
-    "name": "unic-common-0.9.0",
-    "files": []
-  },
-  {
-    "group": "cargo",
-    "name": "unic-ucd-ident-0.9.0",
-    "files": []
-  },
-  {
-    "group": "cargo",
-    "name": "unic-ucd-version-0.9.0",
-    "files": []
-  },
-  {
-    "group": "cargo",
-    "name": "unicode-ident-1.0.24",
+    "name": "unicode-ident-1.0.27",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT",
@@ -2763,6 +7406,13 @@
   },
   {
     "group": "cargo",
+    "name": "untrusted-0.9.0",
+    "files": [
+      "LICENSE.txt"
+    ]
+  },
+  {
+    "group": "cargo",
     "name": "url-2.5.8",
     "files": [
       "LICENSE-APACHE",
@@ -2771,9 +7421,17 @@
   },
   {
     "group": "cargo",
-    "name": "urlpattern-0.3.0",
+    "name": "urlpattern-0.6.0",
     "files": [
       "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "utf-8-0.7.6",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
     ]
   },
   {
@@ -2787,15 +7445,7 @@
   },
   {
     "group": "cargo",
-    "name": "uuid-1.26.0",
-    "files": [
-      "LICENSE-APACHE",
-      "LICENSE-MIT"
-    ]
-  },
-  {
-    "group": "cargo",
-    "name": "vcpkg-0.2.15",
+    "name": "uuid-1.28.0",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT"
@@ -2833,7 +7483,36 @@
   },
   {
     "group": "cargo",
-    "name": "webview2-com-0.38.2",
+    "name": "want-0.3.2",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "web-time-1.1.0",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "webpki-roots-0.26.11",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "webpki-roots-1.0.10",
+    "files": [
+      "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "webview2-com-0.39.1",
     "files": []
   },
   {
@@ -2843,7 +7522,7 @@
   },
   {
     "group": "cargo",
-    "name": "webview2-com-sys-0.38.2",
+    "name": "webview2-com-sys-0.39.1",
     "files": []
   },
   {
@@ -2864,7 +7543,7 @@
   },
   {
     "group": "cargo",
-    "name": "window-vibrancy-0.6.0",
+    "name": "window-vibrancy-0.8.1",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT",
@@ -2873,7 +7552,7 @@
   },
   {
     "group": "cargo",
-    "name": "windows-0.61.3",
+    "name": "windows-0.62.2",
     "files": [
       "license-apache-2.0",
       "license-mit"
@@ -2881,7 +7560,7 @@
   },
   {
     "group": "cargo",
-    "name": "windows-collections-0.2.0",
+    "name": "windows-collections-0.3.2",
     "files": [
       "license-apache-2.0",
       "license-mit"
@@ -2889,7 +7568,7 @@
   },
   {
     "group": "cargo",
-    "name": "windows-core-0.61.2",
+    "name": "windows-core-0.62.2",
     "files": [
       "license-apache-2.0",
       "license-mit"
@@ -2897,7 +7576,7 @@
   },
   {
     "group": "cargo",
-    "name": "windows-future-0.2.1",
+    "name": "windows-future-0.3.2",
     "files": [
       "license-apache-2.0",
       "license-mit"
@@ -2921,14 +7600,6 @@
   },
   {
     "group": "cargo",
-    "name": "windows-link-0.1.3",
-    "files": [
-      "license-apache-2.0",
-      "license-mit"
-    ]
-  },
-  {
-    "group": "cargo",
     "name": "windows-link-0.2.1",
     "files": [
       "license-apache-2.0",
@@ -2937,7 +7608,7 @@
   },
   {
     "group": "cargo",
-    "name": "windows-numerics-0.2.0",
+    "name": "windows-numerics-0.3.1",
     "files": [
       "license-apache-2.0",
       "license-mit"
@@ -2945,7 +7616,7 @@
   },
   {
     "group": "cargo",
-    "name": "windows-result-0.3.4",
+    "name": "windows-result-0.4.1",
     "files": [
       "license-apache-2.0",
       "license-mit"
@@ -2953,23 +7624,7 @@
   },
   {
     "group": "cargo",
-    "name": "windows-strings-0.4.2",
-    "files": [
-      "license-apache-2.0",
-      "license-mit"
-    ]
-  },
-  {
-    "group": "cargo",
-    "name": "windows-sys-0.59.0",
-    "files": [
-      "license-apache-2.0",
-      "license-mit"
-    ]
-  },
-  {
-    "group": "cargo",
-    "name": "windows-sys-0.60.2",
+    "name": "windows-strings-0.5.1",
     "files": [
       "license-apache-2.0",
       "license-mit"
@@ -2985,23 +7640,7 @@
   },
   {
     "group": "cargo",
-    "name": "windows-targets-0.52.6",
-    "files": [
-      "license-apache-2.0",
-      "license-mit"
-    ]
-  },
-  {
-    "group": "cargo",
-    "name": "windows-targets-0.53.5",
-    "files": [
-      "license-apache-2.0",
-      "license-mit"
-    ]
-  },
-  {
-    "group": "cargo",
-    "name": "windows-threading-0.1.0",
+    "name": "windows-threading-0.2.1",
     "files": [
       "license-apache-2.0",
       "license-mit"
@@ -3017,29 +7656,6 @@
   },
   {
     "group": "cargo",
-    "name": "windows_x86_64_msvc-0.52.6",
-    "files": [
-      "license-apache-2.0",
-      "license-mit"
-    ]
-  },
-  {
-    "group": "cargo",
-    "name": "windows_x86_64_msvc-0.53.1",
-    "files": [
-      "license-apache-2.0",
-      "license-mit"
-    ]
-  },
-  {
-    "group": "cargo",
-    "name": "winnow-0.7.15",
-    "files": [
-      "LICENSE-MIT"
-    ]
-  },
-  {
-    "group": "cargo",
     "name": "winnow-1.0.4",
     "files": [
       "LICENSE-MIT"
@@ -3047,7 +7663,7 @@
   },
   {
     "group": "cargo",
-    "name": "winreg-0.55.0",
+    "name": "winreg-0.56.0",
     "files": [
       "LICENSE"
     ]
@@ -3061,7 +7677,7 @@
   },
   {
     "group": "cargo",
-    "name": "wry-0.55.1",
+    "name": "wry-0.57.0",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-MIT",
@@ -3077,14 +7693,14 @@
   },
   {
     "group": "cargo",
-    "name": "yoke-derive-0.8.2",
+    "name": "yoke-derive-0.8.4",
     "files": [
       "LICENSE"
     ]
   },
   {
     "group": "cargo",
-    "name": "zerocopy-0.8.56",
+    "name": "zerocopy-0.8.63",
     "files": [
       "LICENSE-APACHE",
       "LICENSE-BSD",
@@ -3100,9 +7716,17 @@
   },
   {
     "group": "cargo",
-    "name": "zerofrom-derive-0.1.7",
+    "name": "zerofrom-derive-0.1.8",
     "files": [
       "LICENSE"
+    ]
+  },
+  {
+    "group": "cargo",
+    "name": "zeroize-1.9.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
     ]
   },
   {
@@ -3128,14 +7752,7 @@
   },
   {
     "group": "cargo",
-    "name": "zip-2.4.2",
-    "files": [
-      "LICENSE"
-    ]
-  },
-  {
-    "group": "cargo",
-    "name": "zlib-rs-0.6.7",
+    "name": "zlib-rs-0.6.8",
     "files": [
       "LICENSE"
     ]
@@ -3145,31 +7762,6 @@
     "name": "zmij-1.0.23",
     "files": [
       "LICENSE-MIT"
-    ]
-  },
-  {
-    "group": "cargo",
-    "name": "zopfli-0.8.3",
-    "files": [
-      "COPYING"
-    ]
-  },
-  {
-    "group": "cargo",
-    "name": "zune-core-0.5.3",
-    "files": [
-      "LICENSE-APACHE",
-      "LICENSE-MIT",
-      "LICENSE-ZLIB"
-    ]
-  },
-  {
-    "group": "cargo",
-    "name": "zune-jpeg-0.5.15",
-    "files": [
-      "LICENSE-APACHE",
-      "LICENSE-MIT",
-      "LICENSE-ZLIB"
     ]
   }
 ]
