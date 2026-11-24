@@ -150,6 +150,28 @@ impl Drop for Worker {
 struct Slot {
     worker: Option<Worker>,
     failure: Option<(Instant, String)>,
+    /// 当前实际执行的视频任务及其冻结帧率；暂停期间仍保留。
+    active_run: Option<(String, u64)>,
+    /// 当前任务首次取视频帧时使用的 ADB 路径；预览设置变化不能重启该任务会话。
+    active_adb: Option<PathBuf>,
+}
+impl Slot {
+    fn effective_fps(&self, requested: u64) -> Result<u64> {
+        let fps = self.active_run.as_ref().map_or(requested, |(_, fps)| *fps);
+        if !(1..=60).contains(&fps) {
+            return Err("视频流帧率必须为 1–60 的整数".into());
+        }
+        Ok(fps)
+    }
+    fn effective_adb(&mut self, requested: &Path) -> PathBuf {
+        if self.active_run.is_some() {
+            self.active_adb
+                .get_or_insert_with(|| requested.to_path_buf())
+                .clone()
+        } else {
+            requested.to_path_buf()
+        }
+    }
 }
 pub struct Streams {
     slots: Mutex<HashMap<String, Arc<Mutex<Slot>>>>,
@@ -165,6 +187,193 @@ impl Streams {
             source,
             exiting: AtomicBool::new(false),
         }
+    }
+    /// 仅在任务离开队列开始执行时登记，不触发设备连接或启动解码进程。
+    pub fn begin_run(&self, serial: &str, run_id: &str, fps: u64) -> Result<()> {
+        if serial.is_empty() || run_id.is_empty() || !(1..=60).contains(&fps) {
+            return Err("视频任务设备、运行编号或帧率无效".into());
+        }
+        let slot = self
+            .slots
+            .lock()
+            .map_err(|e| e.to_string())?
+            .entry(serial.into())
+            .or_default()
+            .clone();
+        let mut slot = slot.lock().map_err(|e| e.to_string())?;
+        if self.exiting.load(Ordering::SeqCst) {
+            return Err("应用正在退出".into());
+        }
+        if let Some((owner, owner_fps)) = &slot.active_run {
+            return if owner == run_id && *owner_fps == fps {
+                Ok(())
+            } else {
+                Err("设备已有视频任务使用中，不能更改运行帧率".into())
+            };
+        }
+        slot.active_run = Some((run_id.into(), fps));
+        // 新任务首次取帧时采用当时的请求路径，不继承上一任务或旧预览的路径。
+        slot.active_adb = None;
+        // 预览的旧失败不应阻止新任务按自己的配置重试。
+        slot.failure = None;
+        Ok(())
+    }
+    /// 预览优先读取设备当前任务的视频会话；没有会话时不创建空 slot。
+    pub fn active_run_fps(&self, serial: &str) -> Result<Option<u64>> {
+        let slot = self
+            .slots
+            .lock()
+            .map_err(|e| e.to_string())?
+            .get(serial)
+            .cloned();
+        let Some(slot) = slot else {
+            return Ok(None);
+        };
+        let fps = slot
+            .lock()
+            .map_err(|e| e.to_string())?
+            .active_run
+            .as_ref()
+            .map(|(_, fps)| *fps);
+        Ok(fps)
+    }
+    /// 只释放匹配的任务；保留会话供预览复用，避免截图任务影响独立预览。
+    pub fn end_run(&self, serial: &str, run_id: &str) {
+        let slot = self
+            .slots
+            .lock()
+            .ok()
+            .and_then(|slots| slots.get(serial).cloned());
+        if let Some(slot) = slot {
+            // 即使执行线程发生 panic，仍清除其所有权，不能永久锁住帧率。
+            let mut slot = slot.lock().unwrap_or_else(|error| error.into_inner());
+            if slot
+                .active_run
+                .as_ref()
+                .is_some_and(|(owner, _)| owner == run_id)
+            {
+                slot.active_run = None;
+                slot.active_adb = None;
+                slot.failure = None;
+            }
+        }
+    }
+    /// 在独立会话表中检查策略隔离；不启动 worker、不连接设备，不改变现有预览。
+    pub fn check_policy_isolation(&self) -> Result<Value> {
+        let streams = Self::new(self.resource.clone(), self.source.clone());
+        let serial = format!("policy-check-{}", util::id());
+        let slot = Arc::new(Mutex::new(Slot::default()));
+        streams
+            .slots
+            .lock()
+            .map_err(|e| e.to_string())?
+            .insert(serial.clone(), slot.clone());
+        let result = (|| -> Result<Value> {
+            // 排队和截图任务不会调用 begin_run，预览仍采用自己的请求帧率。
+            let missing_owner = streams.active_run_fps("missing-policy-device")?;
+            let slot_count = streams.slots.lock().map_err(|e| e.to_string())?.len();
+            if missing_owner.is_some()
+                || slot_count != 1
+                || streams.active_run_fps(&serial)?.is_some()
+            {
+                return Err("查询未运行设备时意外创建会话或获得任务帧率".into());
+            }
+            {
+                let state = slot.lock().map_err(|e| e.to_string())?;
+                if state.active_run.is_some() || state.effective_fps(9)? != 9 {
+                    return Err("排队任务或截图任务意外接管视频预览".into());
+                }
+            }
+            streams.begin_run(&serial, "active-video", 24)?;
+            if streams.active_run_fps(&serial)? != Some(24) {
+                return Err("预览无法读取当前运行任务的视频帧率".into());
+            }
+            {
+                let mut state = slot.lock().map_err(|e| e.to_string())?;
+                if state.effective_fps(9)? != 24 || state.effective_fps(60)? != 24 {
+                    return Err("预览帧率覆盖了运行任务的冻结帧率".into());
+                }
+                if state.effective_adb(Path::new("first-adb")) != Path::new("first-adb")
+                    || state.effective_adb(Path::new("changed-adb")) != Path::new("first-adb")
+                {
+                    return Err("全局 ADB 设置改变了活动任务的视频会话路径".into());
+                }
+                state.failure = Some((Instant::now(), "policy-check-sentinel".into()));
+            }
+            streams.reset_idle();
+            let same_slot = streams
+                .slots
+                .lock()
+                .map_err(|e| e.to_string())?
+                .get(&serial)
+                .is_some_and(|current| Arc::ptr_eq(current, &slot));
+            {
+                let state = slot.lock().map_err(|e| e.to_string())?;
+                if !same_slot || state.effective_fps(15)? != 24 || state.failure.is_none() {
+                    return Err("全局预览设置重置了活动任务或替换了会话锁".into());
+                }
+            }
+            streams.begin_run(&serial, "active-video", 24)?;
+            if streams.begin_run(&serial, "queued-video", 30).is_ok()
+                || streams.begin_run(&serial, "active-video", 30).is_ok()
+            {
+                return Err("活动任务的所有权或帧率被其他任务覆盖".into());
+            }
+            streams.end_run(&serial, "queued-video");
+            if streams.active_run_fps(&serial)? != Some(24)
+                || slot.lock().map_err(|e| e.to_string())?.effective_fps(15)? != 24
+            {
+                return Err("其他任务结束时错误释放了活动视频任务".into());
+            }
+            streams.end_run(&serial, "active-video");
+            if streams.active_run_fps(&serial)?.is_some() {
+                return Err("任务结束后预览仍读取了已释放的运行帧率".into());
+            }
+            {
+                let mut state = slot.lock().map_err(|e| e.to_string())?;
+                if state.active_run.is_some() || state.effective_fps(15)? != 15 {
+                    return Err("视频任务结束后预览未恢复自身帧率".into());
+                }
+                if state.effective_adb(Path::new("changed-adb")) != Path::new("changed-adb") {
+                    return Err("任务结束后预览未采用更新的 ADB 路径".into());
+                }
+                state.failure = Some((Instant::now(), "idle-check-sentinel".into()));
+            }
+            streams.reset_idle();
+            {
+                let state = slot.lock().map_err(|e| e.to_string())?;
+                if state.failure.is_some() || state.worker.is_some() {
+                    return Err("空闲会话未重置或离线检查意外启动视频进程".into());
+                }
+            }
+            streams.begin_run(&serial, "next-video", 30)?;
+            if slot
+                .lock()
+                .map_err(|e| e.to_string())?
+                .effective_adb(Path::new("next-adb"))
+                != Path::new("next-adb")
+            {
+                return Err("后续任务继承了前一任务冻结的 ADB 路径".into());
+            }
+            streams.end_run(&serial, "next-video");
+            Ok(json!({"ok":true,"queuedAndScreenshotDoNotOwnStream":true,
+                "ownerFps":24,"previewFpsBefore":9,"previewFpsAfter":15,
+                "activeResetPreservesSlot":true,"wrongRunCannotRelease":true,
+                "idleResetClearsFailure":true,"activeAdbPathFrozen":true,
+                "nextRunAdoptsNewAdb":true,"previewReadsActiveRun":true,
+                "idlePreviewQueryDoesNotCreateSlot":true,"noDeviceInput":true}))
+        })();
+        // 仅删除该检查自己创建且从未启动 worker 的独立 slot。
+        let mut slots = streams.slots.lock().map_err(|e| e.to_string())?;
+        if !slots
+            .get(&serial)
+            .is_some_and(|current| Arc::ptr_eq(current, &slot))
+            || slot.lock().map_err(|e| e.to_string())?.worker.is_some()
+        {
+            return Err("离线视频策略检查的会话状态异常".into());
+        }
+        slots.remove(&serial);
+        result
     }
     fn spawn(&self, serial: &str, adb: &Path, fps: u64) -> Result<Worker> {
         let packaged = self.resource.join("stream/scrcpy-server-v3.3.4");
@@ -348,6 +557,12 @@ impl Streams {
                 Err(e) => return Err(e.to_string()),
             }
         };
+        if cancelled() {
+            return Err("视频取屏已取消".into());
+        }
+        // 必须在取得同一 slot 锁之后读取所有者；预览请求不能重启任务的视频帧率。
+        let fps = slot.effective_fps(fps)?;
+        let adb = slot.effective_adb(adb);
         if let Some((at, error)) = &slot.failure {
             if at.elapsed() < Duration::from_secs(10) {
                 return Err(error.clone());
@@ -370,7 +585,7 @@ impl Streams {
             };
             if restart {
                 slot.worker = None;
-                slot.worker = Some(self.spawn(serial, adb, fps)?);
+                slot.worker = Some(self.spawn(serial, &adb, fps)?);
             }
             Self::exchange(
                 slot.worker.as_mut().unwrap(),
@@ -465,14 +680,34 @@ impl Streams {
             }
         }
     }
-    pub fn stop(&self, serial: &str) {
-        if let Ok(mut slots) = self.slots.lock() {
-            slots.remove(serial);
+    /// 全局预览设置变更只重置空闲会话；保留 slot，防止并发请求创建第二份会话。
+    pub fn reset_idle(&self) {
+        let slots = self
+            .slots
+            .lock()
+            .map(|slots| slots.values().cloned().collect::<Vec<_>>())
+            .unwrap_or_default();
+        for slot in slots {
+            if let Ok(mut slot) = slot.lock() {
+                if slot.active_run.is_none() {
+                    slot.worker = None;
+                    slot.failure = None;
+                }
+            }
         }
     }
     pub fn reset(&self) {
-        if let Ok(mut slots) = self.slots.lock() {
-            slots.clear();
+        let slots = self
+            .slots
+            .lock()
+            .map(|slots| slots.values().cloned().collect::<Vec<_>>())
+            .unwrap_or_default();
+        for slot in slots {
+            let mut slot = slot.lock().unwrap_or_else(|error| error.into_inner());
+            slot.worker = None;
+            slot.failure = None;
+            slot.active_run = None;
+            slot.active_adb = None;
         }
     }
     pub fn shutdown(&self) {

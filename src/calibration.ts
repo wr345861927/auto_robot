@@ -1,9 +1,13 @@
 import type { AssetDefinition, TaskDefinition } from './types';
 
 export interface CalibrationIssue {
+  /** 问题所属的任务或子流程。 */
   task: TaskDefinition;
+  /** 问题节点标识，空值表示任务设置。 */
   nodeId: string;
+  /** 问题节点或设置的显示名称。 */
   label: string;
+  /** 需要制作方处理的具体原因。 */
   reasons: string[];
 }
 
@@ -157,6 +161,153 @@ export function calibrationIssues(
     }
   }
   visit(root);
+  return issues;
+}
+
+function validRect(rect: any, width?: number, height?: number): boolean {
+  return (
+    !!rect &&
+    Number.isFinite(width) &&
+    Number.isFinite(height) &&
+    width! > 0 &&
+    height! > 0 &&
+    [rect.x, rect.y, rect.width, rect.height].every(Number.isFinite) &&
+    rect.x >= 0 &&
+    rect.y >= 0 &&
+    rect.width > 0 &&
+    rect.height > 0 &&
+    rect.x + rect.width <= width! &&
+    rect.y + rect.height <= height!
+  );
+}
+
+/** 分享前检查制作方的定位规则与原始素材基准，不限制旧任务在本机运行。 */
+export function portableIssues(
+  root: TaskDefinition,
+  tasks: TaskDefinition[],
+  assets: AssetDefinition[],
+): CalibrationIssue[] {
+  const issues = calibrationIssues(root, tasks, assets);
+  const visited = new Set<string>();
+  function add(task: TaskDefinition, nodeId: string, label: string, reason: string) {
+    const found = issues.find((issue) => issue.task.id === task.id && issue.nodeId === nodeId);
+    if (found) {
+      if (!found.reasons.includes(reason)) found.reasons.push(reason);
+    } else issues.push({ task, nodeId, label, reasons: [reason] });
+  }
+  const calibration = root.calibration;
+  const validSize =
+    !!calibration &&
+    Number.isFinite(calibration.width) &&
+    Number.isFinite(calibration.height) &&
+    calibration.width > 0 &&
+    calibration.height > 0 &&
+    calibration.width <= 16384 &&
+    calibration.height <= 16384;
+  const calibrationKey = (value: unknown) =>
+    JSON.stringify(value, (_key, item) =>
+      item && typeof item === 'object' && !Array.isArray(item)
+        ? Object.fromEntries(
+            Object.keys(item)
+              .sort()
+              .map((key) => [key, item[key]]),
+          )
+        : item,
+    );
+  if ((root.category === 'game' || root.viewportMode === 'blackBars') && !validSize)
+    add(root, '', '分享准备', '根任务尚未记录有效的制作设备屏幕尺寸，请在任务设置校准。');
+  if (
+    root.viewportMode === 'blackBars' &&
+    !validRect(calibration?.viewport, calibration?.width, calibration?.height)
+  )
+    add(root, '', '分享准备', '黑边模式缺少制作设备内容区域，请在根任务设置重新记录屏幕校准。');
+  function visit(task: TaskDefinition) {
+    if (visited.has(task.id)) return;
+    visited.add(task.id);
+    if (
+      task.calibration &&
+      calibration &&
+      calibrationKey(task.calibration) !== calibrationKey(calibration)
+    )
+      add(
+        task,
+        '',
+        '流程屏幕校准',
+        '子流程的参考屏幕和内容区域与根任务不一致，请在制作设备按同一基准重新校准。',
+      );
+    for (const node of task.nodes) {
+      const p = node.params;
+      const geometry =
+        node.type === 'ocr' ||
+        (node.type === 'match' && !!p.roi && typeof p.roi === 'object' && !Array.isArray(p.roi)) ||
+        node.type === 'swipe' ||
+        (['click', 'longPress'].includes(node.type) && p.x !== undefined);
+      if (geometry) {
+        if (!validSize)
+          add(task, node.id, node.label, '根任务缺少有效的制作设备参考尺寸，请在根任务设置校准。');
+        const a = p.adaptation;
+        if (!a || !['stretch', 'top', 'center', 'bottom', 'layout', 'anchor'].includes(a.mode))
+          add(
+            task,
+            node.id,
+            node.label,
+            '尚未明确选择跨设备定位方式，请由制作方选择布局、图片锚点或确认整屏比例后保存。',
+          );
+        else if (
+          a.mode === 'layout' &&
+          (!['width', 'height'].includes(a.scaleBy) ||
+            !['left', 'center', 'right'].includes(a.alignX) ||
+            !['top', 'center', 'bottom'].includes(a.alignY))
+        )
+          add(task, node.id, node.label, '布局规则不完整，请选择缩放依据、水平与垂直对齐方式。');
+        if (
+          a?.mode === 'anchor' &&
+          !validRect(a.referenceRect, a.referenceWidth, a.referenceHeight)
+        )
+          add(task, node.id, node.label, '图片锚点参考区域无效，请在制作设备重新定位并记录锚点。');
+        if (
+          node.type === 'match' &&
+          p.roi &&
+          !validRect(p.roi, calibration?.width, calibration?.height)
+        )
+          add(task, node.id, node.label, '图片匹配区域无效或超出根任务参考屏幕，请重新框选。');
+      }
+      for (const id of nodeAssetIds(p)) {
+        const asset = assets.find((item) => item.id === id);
+        if (!asset) continue;
+        if (!asset.calibrated || !asset.verifiedAt?.trim())
+          add(task, node.id, node.label, `素材「${asset.name}」需要制作方完成匹配校准。`);
+        if (
+          ![asset.referenceWidth, asset.referenceHeight].every(
+            (value) => Number.isFinite(value) && value! > 0 && value! <= 16384,
+          )
+        )
+          add(
+            task,
+            node.id,
+            node.label,
+            `素材「${asset.name}」缺少有效的原始参考尺寸，请在制作设备重新截取并验证。`,
+          );
+        if (
+          (root.viewportMode === 'blackBars' || asset.referenceViewport != null) &&
+          !validRect(asset.referenceViewport, asset.referenceWidth, asset.referenceHeight)
+        )
+          add(
+            task,
+            node.id,
+            node.label,
+            `素材「${asset.name}」缺少有效的自身原始内容区域，请使用黑边模式在制作设备重新截取并验证，不能借用根任务区域。`,
+          );
+      }
+      if (['subflow', 'loop'].includes(node.type)) {
+        const child = tasks.find((item) => item.id === p.taskId);
+        if (child) visit(child);
+      }
+    }
+  }
+  visit(root);
+  if (visited.size > 100)
+    add(root, '', '分享准备', '任务包最多包含 100 个流程，请减少引用的子流程。');
   return issues;
 }
 

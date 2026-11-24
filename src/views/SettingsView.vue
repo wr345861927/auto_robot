@@ -88,7 +88,7 @@ async function saveProfile(serial: string) {
                 clearable
               /><el-button @click="chooseAdb">选择文件</el-button>
             </div></el-form-item
-          ><el-form-item label="取屏方式">
+          ><el-form-item label="预览与新任务的默认取屏方式">
             <el-radio-group v-model="draft.screenSource">
               <el-radio-button value="screenshot">截图</el-radio-button>
               <el-radio-button value="video">视频流</el-radio-button>
@@ -101,8 +101,9 @@ async function saveProfile(serial: string) {
             >
           </el-form-item>
           <p class="helper">
-            节点选择“使用当前画面”时，截图模式使用最新缓存，视频流模式使用最新视频帧。选择“ADB
-            重新截图”始终执行 ADB 截图。节点取屏遇到视频流异常时自动回退；预览自动刷新只读取视频流，异常时提示并停止刷新。
+            已配置的任务使用自己的取屏策略；旧任务缺少配置时使用这里的默认值。运行中的视频任务与同设备预览共用任务帧率，结束后预览恢复本机设置。
+            节点选择“ADB 重新截图”始终执行 ADB
+            截图。节点取屏遇到视频流异常时自动回退；视频预览异常时提示并停止刷新。
           </p>
           <el-form-item label="预览刷新间隔（毫秒）"
             ><el-input-number

@@ -21,6 +21,7 @@ fn task() -> Value {
 fn job(core: &Core, task: Value, extra: Vec<Value>) -> Result<Job> {
     let id = util::id();
     let task_id = s(&task, "id").to_string();
+    let capture_policy = resolve_capture_policy(&task, &core.settings())?;
     let mut tasks: HashMap<String, Value> =
         extra.into_iter().map(|t| (s(&t, "id").into(), t)).collect();
     tasks.insert(task_id.clone(), task);
@@ -41,6 +42,7 @@ fn job(core: &Core, task: Value, extra: Vec<Value>) -> Result<Job> {
         assets: HashMap::new(),
         serial: "diagnostic-no-device".into(),
         control,
+        capture_policy,
     })
 }
 
@@ -84,7 +86,7 @@ fn until(core: &Core, job: &Job, predicate: impl Fn(&Value) -> bool) -> Result<V
 }
 
 /// 校准结论必须能随任务包往返：已校准沿用、未校准保持、无效记录降级。
-fn calibration_roundtrip(core: &Core) -> Result<Value> {
+fn calibration_roundtrip(core: &Core, version: u64) -> Result<Value> {
     let sample = image::RgbaImage::from_pixel(40, 30, image::Rgba([12, 34, 56, 255]));
     let mut definitions = Vec::new();
     let mut seeded = Vec::new();
@@ -138,7 +140,33 @@ fn calibration_roundtrip(core: &Core) -> Result<Value> {
     });
     core.store.put("task", &task_id, &task)?;
     let archive = core.data.join("calibration-roundtrip.zip");
-    crate::archive::export(core, &task_id, &archive)?;
+    if crate::archive::export(core, &task_id, &archive).is_ok() {
+        return Err("新任务包不应允许未校准素材导出".into());
+    }
+    // 旧包仍可导入：直接构造历史版本，验证降级，不绕过新版导出检查。
+    {
+        use std::io::Write;
+        let mut writer =
+            zip::ZipWriter::new(fs::File::create(&archive).map_err(|e| e.to_string())?);
+        let options = zip::write::SimpleFileOptions::default();
+        let mut legacy_assets = seeded.clone();
+        for asset in &mut legacy_assets {
+            let bytes = fs::read(s(asset, "path")).map_err(|e| e.to_string())?;
+            let path = format!("assets/{}.png", s(asset, "id"));
+            writer
+                .start_file(&path, options)
+                .map_err(|e| e.to_string())?;
+            writer.write_all(&bytes).map_err(|e| e.to_string())?;
+            asset["path"] = json!(path);
+        }
+        writer
+            .start_file("manifest.json", options)
+            .map_err(|e| e.to_string())?;
+        let manifest = json!({"schemaVersion":version,"rootTaskId":task_id,"tasks":[task],"assets":legacy_assets});
+        let bytes = serde_json::to_vec(&manifest).map_err(|e| e.to_string())?;
+        writer.write_all(&bytes).map_err(|e| e.to_string())?;
+        writer.finish().map_err(|e| e.to_string())?;
+    }
     let imported = crate::archive::import(core, &archive)?;
     let check = (|| -> Result<Value> {
         let restored = |name: &str| -> Result<Value> {
@@ -206,7 +234,7 @@ fn calibration_roundtrip(core: &Core) -> Result<Value> {
             }
         }
         Ok(
-            json!({"calibrationPreserved":true,"uncalibratedPreserved":true,"invalidCalibrationDowngraded":true,"importedAssetsRunReady":true}),
+            json!({"calibrationPreserved":true,"uncalibratedPreserved":true,"invalidCalibrationDowngraded":true,"importedAssetsRunReady":true,"incompleteExportRejected":true,"legacyImport":true}),
         )
     })();
     for asset in &seeded {
@@ -461,8 +489,9 @@ pub(super) fn run(core: &Core) -> Result<Value> {
     {
         return Err("并行导入导出不一致".into());
     }
-    let calibration = calibration_roundtrip(core)?;
+    let calibration = calibration_roundtrip(core, 1)?;
+    calibration_roundtrip(core, 2)?;
     Ok(
-        json!({"ok":true,"directVariableAccess":true,"nameConflictPreserved":true,"concurrentWaitMs":elapsed,"variableIsolation":true,"joinExactlyOnce":true,"pauseBarrier":true,"selectedBranchStep":true,"resume":true,"errorCancellation":true,"stopPropagation":true,"exclusiveInheritance":true,"invalidGraphsRejected":true,"zipRoundtrip":true,"boundedLoopResults":true,"globalStepBudget":true,"completedBranchesRetained":true,"calibrationPreserved":calibration["calibrationPreserved"],"uncalibratedPreserved":calibration["uncalibratedPreserved"],"invalidCalibrationDowngraded":calibration["invalidCalibrationDowngraded"],"importedAssetsRunReady":calibration["importedAssetsRunReady"]}),
+        json!({"ok":true,"directVariableAccess":true,"nameConflictPreserved":true,"concurrentWaitMs":elapsed,"variableIsolation":true,"joinExactlyOnce":true,"pauseBarrier":true,"selectedBranchStep":true,"resume":true,"errorCancellation":true,"stopPropagation":true,"exclusiveInheritance":true,"invalidGraphsRejected":true,"zipRoundtrip":true,"boundedLoopResults":true,"globalStepBudget":true,"completedBranchesRetained":true,"calibrationPreserved":calibration["calibrationPreserved"],"uncalibratedPreserved":calibration["uncalibratedPreserved"],"invalidCalibrationDowngraded":calibration["invalidCalibrationDowngraded"],"importedAssetsRunReady":calibration["importedAssetsRunReady"],"incompleteExportRejected":true,"legacyVersionsImported":[1,2]}),
     )
 }

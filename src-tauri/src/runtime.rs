@@ -46,7 +46,158 @@ pub struct Job {
     pub task_id: String,
     pub tasks: HashMap<String, Value>,
     pub assets: HashMap<String, Value>,
+    /// 根任务入队时冻结的取屏方式；子流程和并行分支共同使用。
+    pub capture_policy: Value,
     pub control: Arc<Control>,
+}
+/// 旧任务沿用当前设置；显式任务策略必须完整，不能被接收端设置补全。
+pub fn resolve_capture_policy(task: &Value, settings: &Value) -> Result<Value> {
+    let fallback;
+    let policy = match task.get("capturePolicy").filter(|value| !value.is_null()) {
+        Some(policy) => policy,
+        None => {
+            fallback = json!({
+                "screenSource": settings.get("screenSource").cloned().unwrap_or_else(|| json!("screenshot")),
+                "streamFps": settings.get("streamFps").cloned().unwrap_or_else(|| json!(10))
+            });
+            &fallback
+        }
+    };
+    let fps = n(policy, "streamFps", f64::NAN);
+    if !policy.is_object()
+        || !["screenshot", "video"].contains(&s(policy, "screenSource"))
+        || !fps.is_finite()
+        || fps.fract() != 0.0
+        || !(1.0..=60.0).contains(&fps)
+    {
+        return Err("任务取屏策略必须指定截图或视频流，帧率必须为 1–60 的整数".into());
+    }
+    Ok(json!({"screenSource":s(policy,"screenSource"),"streamFps":fps as u64}))
+}
+
+/// 无设备诊断：复用正式策略解析，验证旧任务冻结、包内策略优先和非法字段拒绝。
+pub fn check_capture_policy(core: &Core) -> Result<Value> {
+    let mut settings = json!({"screenSource":"video","streamFps":24});
+    let frozen = resolve_capture_policy(&json!({}), &settings)?;
+    settings["screenSource"] = json!("screenshot");
+    settings["streamFps"] = json!(6);
+    if frozen != json!({"screenSource":"video","streamFps":24}) {
+        return Err("旧任务入队后的取屏策略未保持冻结".into());
+    }
+    let task = json!({"capturePolicy":{"screenSource":"video","streamFps":18}});
+    if resolve_capture_policy(&task, &settings)? != task["capturePolicy"] {
+        return Err("接收端设置覆盖了任务包的取屏策略".into());
+    }
+    if resolve_capture_policy(&json!({}), &json!({}))?
+        != json!({"screenSource":"screenshot","streamFps":10})
+    {
+        return Err("旧任务缺省取屏策略不兼容".into());
+    }
+    let invalid = [
+        json!(false),
+        json!({}),
+        json!({"screenSource":"video"}),
+        json!({"streamFps":24}),
+        json!({"screenSource":"unknown","streamFps":24}),
+        json!({"screenSource":"video","streamFps":0}),
+        json!({"screenSource":"video","streamFps":61}),
+        json!({"screenSource":"video","streamFps":1.5}),
+        json!({"screenSource":"video","streamFps":"24"}),
+        json!({"screenSource":"video","streamFps":null}),
+    ];
+    for policy in &invalid {
+        if resolve_capture_policy(&json!({"capturePolicy":policy}), &settings).is_ok() {
+            return Err(format!("非法取屏策略被接受: {policy}"));
+        }
+    }
+    let orientation_transition = check_orientation_transition(core)?;
+    Ok(
+        json!({"ok":true,"legacyFrozen":frozen,"explicitPolicy":task["capturePolicy"],
+        "receiverSettingsIgnored":true,"invalidPoliciesRejected":invalid.len(),
+        "orientationTransition":orientation_transition,"noDeviceInput":true}),
+    )
+}
+
+/// 直接检查运行时接收帧和使用参考方向的边界，不调用截图、识别或设备输入。
+fn check_orientation_transition(core: &Core) -> Result<Value> {
+    let root = json!({"id":"orientation-diagnostic","variables":{},
+        "calibration":{"width":1920,"height":1080},
+        "limits":{"maxDurationSecs":30,"maxSteps":10}});
+    let job = Job {
+        id: util::id(),
+        serial: "orientation-diagnostic-no-device".into(),
+        task_id: "orientation-diagnostic".into(),
+        tasks: HashMap::from([("orientation-diagnostic".into(), root.clone())]),
+        assets: HashMap::new(),
+        capture_policy: json!({"screenSource":"screenshot","streamFps":10}),
+        control: Arc::new(Control::new(false)),
+    };
+    let mut context = Context {
+        core,
+        job: &job,
+        root,
+        variables: json!({}),
+        locators: HashMap::new(),
+        writes: HashSet::new(),
+        started: Instant::now(),
+        key: "main".into(),
+        branch_name: String::new(),
+        task_id: job.task_id.clone(),
+        node_id: "orientation-transition".into(),
+        revision: 0,
+        group: None,
+        frame: None,
+        shared_frame: Arc::new(Mutex::new(None)),
+        action_sent: false,
+    };
+    let result = (|| -> Result<Value> {
+        let portrait = json!({"id":"portrait-transition","width":1080,"height":1920});
+        let accepted = context.accept_frame(portrait.clone())?;
+        if accepted != portrait || context.frame.as_ref() != Some(&portrait) {
+            return Err("启动应用期间的异向截图未被运行时接收".into());
+        }
+        let current = context.frame.as_ref().ok_or("过渡截图没有写入运行上下文")?;
+        if context.ensure_reference_orientation(current).is_ok() {
+            return Err("识别或坐标操作错误接受了异向过渡画面".into());
+        }
+        let landscape = json!({"id":"landscape-ready","width":2400,"height":1080});
+        context.accept_frame(landscape.clone())?;
+        let current = context
+            .frame
+            .as_ref()
+            .ok_or("转屏后的截图没有写入运行上下文")?;
+        context.ensure_reference_orientation(current)?;
+        if current != &landscape
+            || context
+                .shared_frame
+                .lock()
+                .map_err(|e| e.to_string())?
+                .as_ref()
+                .map(|(_, frame)| frame)
+                != Some(&landscape)
+        {
+            return Err("转屏后的当前截图或共享截图没有更新".into());
+        }
+        Ok(
+            json!({"transitionFrameAccepted":true,"referenceOperationRejected":true,
+            "sameOrientationNewResolutionAccepted":true,"sharedFrameUpdated":true,
+            "reference":[1920,1080],"transition":[1080,1920],"ready":[2400,1080],"noDeviceInput":true}),
+        )
+    })();
+    // 仅清理该诊断生成的日志；Job 未加入运行队列、设备所有权或运行记录。
+    core.store.clear_run_logs(&job.id)?;
+    result
+}
+
+struct VideoRunGuard<'a> {
+    streams: &'a crate::stream::Streams,
+    serial: &'a str,
+    run_id: &'a str,
+}
+impl Drop for VideoRunGuard<'_> {
+    fn drop(&mut self) {
+        self.streams.end_run(self.serial, self.run_id);
+    }
 }
 /// 运行前校验：任务闭包内引用的每个素材都必须已校准。
 /// 导入任务包时已按此规则沿用或降级校准记录，这里保持同一判定。
@@ -95,6 +246,7 @@ pub fn start(core: &Arc<Core>, task_id: &str, serial: &str, step: bool) -> Resul
     }
     ensure_assets_calibrated(&asset_ids, &all_assets)?;
     let root = tasks.get(task_id).unwrap();
+    let capture_policy = resolve_capture_policy(root, &core.settings())?;
     for task in tasks.values() {
         if task["calibration"].is_object()
             && root["calibration"].is_object()
@@ -153,10 +305,10 @@ pub fn start(core: &Arc<Core>, task_id: &str, serial: &str, step: bool) -> Resul
     }
     util::write_json(
         &directory.join("snapshot.json"),
-        &json!({"schemaVersion":1,"taskId":task_id,"tasks":tasks,"assets":assets}),
+        &json!({"schemaVersion":1,"taskId":task_id,"tasks":tasks,"assets":assets,"capturePolicy":capture_policy}),
     )?;
     let control = Arc::new(Control::new(step));
-    let run = json!({"id":id,"taskId":task_id,"taskName":s(root,"name"),"deviceSerial":serial,"status":"queued","startedAt":util::now(),"steps":0});
+    let run = json!({"id":id,"taskId":task_id,"taskName":s(root,"name"),"deviceSerial":serial,"status":"queued","startedAt":util::now(),"steps":0,"capturePolicy":capture_policy});
     core.store.put("run", &id, &run)?;
     core.emit("run-updated", run);
     core.controls
@@ -169,6 +321,7 @@ pub fn start(core: &Arc<Core>, task_id: &str, serial: &str, step: bool) -> Resul
         task_id: task_id.into(),
         tasks,
         assets,
+        capture_policy,
         control,
     };
     let mut active = core.active.lock().map_err(|e| e.to_string())?;
@@ -206,6 +359,27 @@ fn device_loop(core: Arc<Core>, serial: String) {
             core.controls.lock().unwrap().remove(&job.id);
             continue;
         }
+        let video_run = if s(&job.capture_policy, "screenSource") == "video" {
+            if let Err(error) = core.streams.begin_run(
+                &job.serial,
+                &job.id,
+                n(&job.capture_policy, "streamFps", 10.0) as u64,
+            ) {
+                let _ = core.update_run(
+                    &job.id,
+                    json!({"status":"failed","error":error,"finishedAt":util::now()}),
+                );
+                core.controls.lock().unwrap().remove(&job.id);
+                continue;
+            }
+            Some(VideoRunGuard {
+                streams: &core.streams,
+                serial: &job.serial,
+                run_id: &job.id,
+            })
+        } else {
+            None
+        };
         let _ = core.update_run(&job.id, json!({"status":"running","startedAt":util::now()}));
         let monitor_done = Arc::new(AtomicBool::new(false));
         let monitor_core = Arc::downgrade(&core);
@@ -271,6 +445,7 @@ fn device_loop(core: Arc<Core>, serial: String) {
             Err(_) => Err("执行器出现内部错误，任务已终止".into()),
         };
         monitor_done.store(true, Ordering::SeqCst);
+        drop(video_run);
         let stopped = job.control.stop.load(Ordering::SeqCst);
         let (status, error) = if stopped {
             ("stopped", Value::Null)
@@ -298,7 +473,6 @@ fn device_loop(core: Arc<Core>, serial: String) {
             json!({"variables":context.variables,"consumables":job.control.shared.consumables.load(Ordering::SeqCst)}),
         );
         core.controls.lock().unwrap().remove(&job.id);
-        core.streams.stop(&job.serial);
     }
 }
 pub fn control(core: &Core, id: &str, action: &str) -> Result<()> {
@@ -564,20 +738,16 @@ impl Context<'_> {
                 && (frame["width"] != calibration["width"]
                     || frame["height"] != calibration["height"])
             {
-                // 分辨率不一致时坐标与识别区域按比例换算；任何不一致都记录一次事实，
-                // 便于导入包在不同设备上运行时定位识别偏差。
+                // 启动应用、按键和截图允许经历转屏；参考方向在识别或坐标使用前检查。
                 let is_orientation_change = (frame["width"].as_f64().unwrap_or(0.0)
                     > frame["height"].as_f64().unwrap_or(0.0))
                     != (calibration["width"].as_f64().unwrap_or(0.0)
                         > calibration["height"].as_f64().unwrap_or(0.0));
-                if is_orientation_change {
-                    return Err("屏幕方向与任务参考方向不同，请恢复方向后运行".into());
-                }
                 self.log(
                     "warn",
                     Some(&self.node_id),
                     &format!(
-                        "屏幕分辨率与任务校准不一致（当前 {}×{}，校准 {}×{}），参考坐标将按节点布局适配，识别结果直接使用当前设备坐标",
+                        "屏幕分辨率与任务校准不一致（当前 {}×{}，校准 {}×{}），识别或坐标操作前将检查参考方向并适配位置",
                         frame["width"], frame["height"], calibration["width"], calibration["height"]
                     ),
                     json!({"currentWidth": frame["width"], "currentHeight": frame["height"], "calibWidth": calibration["width"], "calibHeight": calibration["height"], "orientationChanged": is_orientation_change}),
@@ -593,14 +763,28 @@ impl Context<'_> {
             Some((self.revision, frame.clone()));
         Ok(frame)
     }
+    fn ensure_reference_orientation(&self, frame: &Value) -> Result<()> {
+        let calibration = &self.root["calibration"];
+        let width = n(calibration, "width", 0.0);
+        let height = n(calibration, "height", 0.0);
+        if width > 0.0
+            && height > 0.0
+            && (width > height) != (n(frame, "width", 0.0) > n(frame, "height", 0.0))
+        {
+            return Err("屏幕方向与任务参考方向不同，请恢复方向后运行".into());
+        }
+        Ok(())
+    }
     /// 根据节点设置获取屏幕；复用范围限定在当前运行，遵循设备独占和暂停版本。
     fn screen(&mut self, fresh: bool) -> Result<Value> {
         if !fresh {
             let _lease = self.lease()?;
-            if s(&self.core.settings(), "screenSource") == "video" {
-                let frame = self
-                    .core
-                    .current_screen(&self.job.serial, || self.io_cancelled())?;
+            if s(&self.job.capture_policy, "screenSource") == "video" {
+                let frame = self.core.current_screen_with_policy(
+                    &self.job.serial,
+                    &self.job.capture_policy,
+                    || self.io_cancelled(),
+                )?;
                 if let Some(reason) = frame.get("fallbackReason") {
                     self.log(
                         "warn",
@@ -667,7 +851,8 @@ impl Context<'_> {
     }
     fn detect(&mut self, kind: &str, p: &Value, fresh: bool) -> Result<Value> {
         if kind == "locate" {
-            self.timed("控件定位前取屏", |context| context.screen(fresh))?;
+            let frame = self.timed("控件定位前取屏", |context| context.screen(fresh))?;
+            self.ensure_reference_orientation(&frame)?;
             let _lease = self.lease()?;
             let io = self.core.io_lock(&self.job.serial)?;
             let _guard = io.lock().map_err(|e| e.to_string())?;
@@ -708,6 +893,7 @@ impl Context<'_> {
             let frame = self.timed(&format!("识别取屏（第 {attempt} 次）"), |context| {
                 context.screen(fresh)
             })?;
+            self.ensure_reference_orientation(&frame)?;
             let mut params = p.clone();
             if let Some(calib) = self.root.get("calibration") {
                 if !calib.is_null() {
@@ -733,7 +919,7 @@ impl Context<'_> {
             if self.interrupted() {
                 return Err("识别期间收到暂停或恢复请求，请重新识别".into());
             }
-            if (!fresh && s(&self.core.settings(), "screenSource") != "video")
+            if (!fresh && s(&self.job.capture_policy, "screenSource") != "video")
                 || kind != "match"
                 || b(&result, "found")
                 || start.elapsed() >= Duration::from_millis(timeout)
@@ -816,7 +1002,7 @@ impl Context<'_> {
                 let preparation = if fresh {
                     self.timed("并行开始前截图", |context| context.screen(true))
                         .map(|_| ())
-                } else if s(&self.core.settings(), "screenSource") == "video" {
+                } else if s(&self.job.capture_policy, "screenSource") == "video" {
                     self.timed("并行开始取当前画面", |context| {
                         context.screen(false)
                     })
@@ -1273,6 +1459,7 @@ impl Context<'_> {
                         .frame
                         .as_ref()
                         .ok_or("缺少当前设备截图，没有发送操作")?;
+                    self.ensure_reference_orientation(frame)?;
                     let mut geometry_params = p.clone();
                     if let Some(calib) = self.root.get("calibration") {
                         geometry_params["calibrationWidth"] = calib["width"].clone();

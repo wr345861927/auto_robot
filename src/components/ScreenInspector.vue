@@ -12,7 +12,7 @@ const props = withDefaults(
     initialAssetId?: string;
     inspectParams?: Record<string, any>;
     calibration?: Calibration;
-    viewportMode?: string;
+    viewportMode?: 'screen' | 'blackBars';
   }>(),
   { interactive: false },
 );
@@ -376,7 +376,12 @@ async function manual(type: string, params: Record<string, unknown> = {}) {
 async function crop() {
   if (!frame.value || !rect.value?.width || !rect.value?.height) return;
   await attempt(async () => {
-    await ipc('crop_asset', { frameId: frame.value!.id, name: assetName.value, rect: rect.value });
+    await ipc('crop_asset', {
+      frameId: frame.value!.id,
+      name: assetName.value,
+      rect: rect.value,
+      viewportMode: props.viewportMode,
+    });
     await app.refresh();
   }, '素材已保存，请进行图片匹配验证');
 }
@@ -393,8 +398,14 @@ async function inspect() {
           threshold: threshold.value,
           scales: scales.value,
           roi: rect.value,
+          viewportMode: props.viewportMode,
         }
-      : { roi: rect.value, numeric: numeric.value, minConfidence: minConfidence.value };
+      : {
+          roi: rect.value,
+          numeric: numeric.value,
+          minConfidence: minConfidence.value,
+          viewportMode: props.viewportMode,
+        };
   try {
     const value = await attempt(() => ipc('inspect_frame', { frameId, kind, params }));
     if (frame.value?.id === frameId) result.value = value;
@@ -488,6 +499,17 @@ function selectUi(ui: UiNode) {
           :viewBox="`0 0 ${frame.width} ${frame.height}`"
         >
           <rect
+            v-if="result.viewport"
+            :x="result.viewport.x"
+            :y="result.viewport.y"
+            :width="result.viewport.width"
+            :height="result.viewport.height"
+            fill="none"
+            stroke="#4264eb"
+            stroke-width="4"
+            stroke-dasharray="14 8"
+          />
+          <rect
             v-if="result.roi || result.bounds"
             :x="(result.roi || result.bounds).x"
             :y="(result.roi || result.bounds).y"
@@ -539,6 +561,7 @@ function selectUi(ui: UiNode) {
       </div>
     </div>
     <div v-if="frame" class="screen-coordinates">
+      <span v-if="result?.viewport">蓝色虚线：当前内容区；绿色：识别或动作位置</span>
       <span
         >{{ frame.width }} × {{ frame.height }}
         <template v-if="rect">

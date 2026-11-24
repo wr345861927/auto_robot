@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useAppStore } from '../store';
-import { nodeMeta } from '../types';
+import { effectiveCapturePolicy, nodeMeta } from '../types';
 import type { NodeDefinition, TaskDefinition } from '../types';
 import ExpressionBuilder from './ExpressionBuilder.vue';
 import Icon from './Icon.vue';
@@ -26,7 +26,10 @@ const freshScreen = computed({
     params.value.freshScreen = value;
   },
 });
-const screenCanChange = computed(() => freshScreen.value || app.settings.screenSource === 'video');
+const capturePolicy = computed(() => effectiveCapturePolicy(props.task, app.settings));
+const screenCanChange = computed(
+  () => freshScreen.value || capturePolicy.value.screenSource === 'video',
+);
 const randomPoint = computed({
   get: () => params.value.randomPoint !== false,
   set: (value: boolean) => {
@@ -100,7 +103,14 @@ const scales = computed({
         <el-switch v-model="freshScreen" active-text="ADB 重新截图" inactive-text="使用当前画面" />
         <p class="helper">
           ADB 重新截图：每次取屏都执行 ADB
-          截图，动作后也截图。使用当前画面：截图模式取最新缓存，视频流模式每次取最新视频帧，动作后不额外截图；来源在软件设置中选择。无缓存或视频流不可用时自动补拍。
+          截图，动作后也截图。使用当前画面：截图模式取最新缓存，视频流模式每次取最新视频帧，动作后不额外截图；来源在根任务设置中选择。无缓存或视频流不可用时自动补拍。
+        </p>
+        <p class="helper">
+          本任务单独运行：{{
+            capturePolicy.screenSource === 'video'
+              ? `视频流 ${capturePolicy.streamFps} FPS`
+              : '截图缓存'
+          }}{{ task.capturePolicy ? '' : '（沿用本机默认）' }}。作为子流程时使用根任务策略。
         </p>
         <p v-if="node.type === 'parallel'" class="helper">
           并行开始选择 ADB
@@ -214,6 +224,7 @@ const scales = computed({
         "
         v-model="node.params"
         :calibration="task.calibration"
+        :viewport-mode="task.viewportMode"
       />
       <template v-if="node.type === 'locate'"
         ><el-form-item label="定位字段"

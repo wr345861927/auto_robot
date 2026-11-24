@@ -42,6 +42,141 @@ pub fn asset_ids(params: &Value) -> Vec<String> {
     }
     ids
 }
+/// 新分享包必须在制作端准备完整；旧任务本地运行不强制迁移。
+pub fn portable_errors(
+    root_id: &str,
+    tasks: &HashMap<String, Value>,
+    assets: &HashMap<String, Value>,
+) -> Vec<String> {
+    let closure = match closure(root_id, tasks) {
+        Ok(ids) => ids,
+        Err(error) => return vec![error],
+    };
+    if closure.len() > 100 {
+        return vec!["任务包最多包含 100 个流程，请减少引用的子流程".into()];
+    }
+    let root = &tasks[root_id];
+    let calibration = &root["calibration"];
+    let width = n(calibration, "width", 0.0);
+    let height = n(calibration, "height", 0.0);
+    let valid_size = width > 0.0 && height > 0.0 && width <= 16384.0 && height <= 16384.0;
+    let black_bars = s(root, "viewportMode") == "blackBars";
+    let mut errors = Vec::new();
+    if (s(root, "category") == "game" || black_bars) && !valid_size {
+        errors.push(format!(
+            "{} / 任务设置：请制作方记录参考屏幕尺寸",
+            s(root, "name")
+        ));
+    }
+    if black_bars && !crate::adaptation::rect_valid(&calibration["viewport"], width, height) {
+        errors.push(format!(
+            "{} / 任务设置：请制作方重新记录原始内容区",
+            s(root, "name")
+        ));
+    }
+    for id in closure {
+        let task = &tasks[&id];
+        errors.extend(
+            task_errors(task, tasks, assets)
+                .into_iter()
+                .map(|error| format!("{}：{error}", s(task, "name"))),
+        );
+        if task["calibration"].is_object()
+            && calibration.is_object()
+            && task["calibration"] != *calibration
+        {
+            errors.push(format!(
+                "{} / 任务设置：子流程参考屏幕和内容区必须与根任务一致",
+                s(task, "name")
+            ));
+        }
+        for node in arr(task, "nodes") {
+            let label = format!(
+                "{} / {}",
+                s(task, "name"),
+                if s(&node, "label").is_empty() {
+                    s(&node, "id")
+                } else {
+                    s(&node, "label")
+                }
+            );
+            let p = &node["params"];
+            let kind = s(&node, "type");
+            let fixed =
+                kind == "swipe" || (["click", "longPress"].contains(&kind) && p.get("x").is_some());
+            let geometry = fixed || kind == "ocr" || (kind == "match" && p["roi"].is_object());
+            if geometry {
+                if !valid_size {
+                    errors.push(format!("{label}：根任务缺少有效参考屏幕尺寸"));
+                }
+                if !p["adaptation"].is_object() || s(&p["adaptation"], "mode").is_empty() {
+                    errors.push(format!("{label}：请制作方明确选择跨设备布局或图片锚点"));
+                }
+            }
+            if (kind == "ocr" || (kind == "match" && p["roi"].is_object()))
+                && !crate::adaptation::rect_valid(&p["roi"], width, height)
+            {
+                errors.push(format!("{label}：识别区域缺失或超出参考屏幕"));
+            }
+            if fixed {
+                let points: &[(&str, &str)] = if kind == "swipe" {
+                    &[("x1", "y1"), ("x2", "y2")]
+                } else {
+                    &[("x", "y")]
+                };
+                if points.iter().any(|(x, y)| {
+                    let x = n(p, x, f64::NAN);
+                    let y = n(p, y, f64::NAN);
+                    !x.is_finite()
+                        || !y.is_finite()
+                        || x < 0.0
+                        || y < 0.0
+                        || x >= width
+                        || y >= height
+                }) {
+                    errors.push(format!("{label}：动作坐标无效或超出参考屏幕"));
+                }
+            }
+            let anchor = &p["adaptation"];
+            if s(anchor, "mode") == "anchor"
+                && (anchor["referenceWidth"] != calibration["width"]
+                    || anchor["referenceHeight"] != calibration["height"])
+            {
+                errors.push(format!(
+                    "{label}：锚点参考尺寸与根任务不一致，请制作方重新记录"
+                ));
+            }
+            for id in asset_ids(p) {
+                let Some(asset) = assets.get(&id) else {
+                    continue;
+                };
+                let rw = n(asset, "referenceWidth", 0.0);
+                let rh = n(asset, "referenceHeight", 0.0);
+                if !b(asset, "calibrated")
+                    || s(asset, "verifiedAt").trim().is_empty()
+                    || rw <= 0.0
+                    || rh <= 0.0
+                    || rw > 16384.0
+                    || rh > 16384.0
+                {
+                    errors.push(format!(
+                        "{label}：素材「{}」需要制作方完成校准",
+                        s(asset, "name")
+                    ));
+                }
+                if (black_bars || !asset["referenceViewport"].is_null())
+                    && !crate::adaptation::rect_valid(&asset["referenceViewport"], rw, rh)
+                {
+                    errors.push(format!(
+                        "{label}：素材「{}」缺少有效原始内容区，请制作方重新采集",
+                        s(asset, "name")
+                    ));
+                }
+            }
+        }
+    }
+    errors
+}
 pub fn task_errors(
     task: &Value,
     tasks: &HashMap<String, Value>,
@@ -65,6 +200,11 @@ pub fn task_errors(
         return vec!["节点、参数和连线必须为对象".into()];
     }
     let mut errors = Vec::new();
+    if !task["capturePolicy"].is_null() {
+        if let Err(error) = crate::runtime::resolve_capture_policy(task, &Value::Null) {
+            errors.push(error);
+        }
+    }
     if task["schemaVersion"].as_u64() != Some(1) {
         errors.push("仅支持 schemaVersion 1".into());
     }
@@ -109,9 +249,20 @@ pub fn task_errors(
         let p = &node["params"];
         if let Some(a) = p.get("adaptation") {
             if !a.is_object()
-                || !["stretch", "top", "center", "bottom", "anchor"].contains(&s(a, "mode"))
+                || !["stretch", "top", "center", "bottom", "anchor", "layout"]
+                    .contains(&s(a, "mode"))
             {
                 errors.push(format!("{}: 坐标适配方式无效", s(node, "label")));
+            }
+            if s(a, "mode") == "layout"
+                && (!["width", "height"].contains(&s(a, "scaleBy"))
+                    || !["left", "center", "right"].contains(&s(a, "alignX"))
+                    || !["top", "center", "bottom"].contains(&s(a, "alignY")))
+            {
+                errors.push(format!(
+                    "{}: 等比布局需选择缩放依据及水平、垂直停靠方式",
+                    s(node, "label")
+                ));
             }
             if s(a, "mode") == "anchor" {
                 if !assets.contains_key(s(a, "assetId")) {

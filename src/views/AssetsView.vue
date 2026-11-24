@@ -11,6 +11,7 @@ const app = useAppStore(),
   filter = ref('all'),
   images = ref<Record<string, string>>({}),
   captureDialog = ref(false),
+  captureViewportMode = ref<'screen' | 'blackBars'>('screen'),
   verificationAssetId = ref<string>(),
   selected = ref<AssetDefinition>(),
   preview = ref(false);
@@ -48,6 +49,9 @@ async function importAssets() {
 }
 function openCapture(assetId?: string) {
   verificationAssetId.value = assetId;
+  captureViewportMode.value = app.assets.find((asset) => asset.id === assetId)?.referenceViewport
+    ? 'blackBars'
+    : 'screen';
   preview.value = false;
   captureDialog.value = true;
 }
@@ -147,8 +151,20 @@ async function remove(asset: AssetDefinition) {
           :label="app.deviceName(device.serial)" /></el-select
       ><span class="helper">选择“框选”拖出区域，然后展开“识别调试与素材截取”。</span>
     </div>
+    <el-form label-position="top">
+      <el-form-item label="素材原始画面的显示区域">
+        <el-select v-model="captureViewportMode">
+          <el-option value="screen" label="整个屏幕" />
+          <el-option value="blackBars" label="排除边缘纯黑条" />
+        </el-select>
+        <p class="helper">
+          黑边模式会随新截取的素材记录其原始内容区域；已有素材缺少此记录时，请在制作设备重新截取。
+        </p>
+      </el-form-item>
+    </el-form>
     <ScreenInspector
       :serial="app.selectedSerial"
+      :viewport-mode="captureViewportMode"
       :initial-asset-id="verificationAssetId" /></el-dialog
   ><el-dialog v-model="preview" :title="selected?.name" width="650"
     ><div class="asset-preview">

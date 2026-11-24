@@ -140,7 +140,8 @@ class VisionWorker:
         manifest = self.verify_models()
         self.get_engine()
         return {"ready": True, "engine": "rapidocr-onnxruntime-cpu", "modelVersion": manifest["modelVersion"],
-                "operations": ["hello", "match_templates", "ocr", "viewport", "shutdown"], "offline": True}
+                "operations": ["hello", "match_templates", "ocr", "viewport", "shutdown"],
+                "matchingVersions": [2, 3], "offline": True}
 
     def viewport(self, request):
         image = read_image(request.get("imagePath"))
@@ -174,24 +175,40 @@ class VisionWorker:
             raise ValueError("requireUnique must be boolean")
         candidates = []
         best = {"found": False, "score": 0.0}
+        matching_version = 2
         for template in templates:
             if not isinstance(template, dict) or not isinstance(template.get("id"), str):
                 raise ValueError("Each template requires an id and a local path")
-            scales = template.get("scales", request.get("scales", [1]))
-            if not isinstance(scales, list) or not 1 <= len(scales) <= 256:
-                raise ValueError("scales must contain between 1 and 256 values")
-            scales = [finite_number(scale, "scale", 0.1, 5) for scale in scales]
+            if "scalesXY" in template:
+                if "scales" in template:
+                    raise ValueError("A template cannot contain both scales and scalesXY")
+                matching_version = 3
+                values = template["scalesXY"]
+                if not isinstance(values, list) or not 1 <= len(values) <= 256:
+                    raise ValueError("scalesXY must contain between 1 and 256 values")
+                scales = []
+                for value in values:
+                    if not isinstance(value, dict):
+                        raise ValueError("Each scalesXY value requires x and y")
+                    scales.append((finite_number(value.get("x"), "scaleX", 0.1, 5),
+                                   finite_number(value.get("y"), "scaleY", 0.1, 5)))
+            else:
+                values = template.get("scales", request.get("scales", [1]))
+                if not isinstance(values, list) or not 1 <= len(values) <= 256:
+                    raise ValueError("scales must contain between 1 and 256 values")
+                values = [finite_number(value, "scale", 0.1, 5) for value in values]
+                scales = [(value, value) for value in values]
             original = cv2.cvtColor(read_image(template.get("path")), cv2.COLOR_BGR2GRAY)
             checked = set()
-            local_best = {"score": 0.0, "scale": scales[0]}
-            def inspect(scale):
+            local_best = {"score": 0.0, "scaleX": scales[0][0], "scaleY": scales[0][1]}
+            def inspect(scale_x, scale_y):
                 nonlocal best, local_best
-                width = max(1, round(original.shape[1] * scale))
-                height = max(1, round(original.shape[0] * scale))
-                if (width, height) in checked or width > source.shape[1] or height > source.shape[0]:
+                width = max(1, round(original.shape[1] * scale_x))
+                height = max(1, round(original.shape[0] * scale_y))
+                if len(checked) >= 256 or (width, height) in checked or width > source.shape[1] or height > source.shape[0]:
                     return
                 checked.add((width, height))
-                candidate = original if (width, height) == (original.shape[1], original.shape[0]) else cv2.resize(original, (width, height), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC)
+                candidate = original if (width, height) == (original.shape[1], original.shape[0]) else cv2.resize(original, (width, height), interpolation=cv2.INTER_AREA if scale_x <= 1 and scale_y <= 1 else cv2.INTER_CUBIC)
                 if float(candidate.std()) < 0.01:
                     raise ValueError(f"Template {template['id']} contains no image variation")
                 scores = cv2.matchTemplate(source, candidate, cv2.TM_CCOEFF_NORMED)
@@ -200,7 +217,10 @@ class VisionWorker:
                     if not math.isfinite(score):
                         break
                     item = {"found": score >= threshold, "assetId": template["id"], "score": float(score),
-                            "bounds": {"x": location[0] + offset_x, "y": location[1] + offset_y, "width": width, "height": height}, "scale": scale}
+                            "bounds": {"x": location[0] + offset_x, "y": location[1] + offset_y, "width": width, "height": height},
+                            "scaleX": scale_x, "scaleY": scale_y}
+                    if scale_x == scale_y:
+                        item["scale"] = scale_x
                     if score > best["score"]:
                         best = item
                     if rank == 0 and score > local_best["score"]:
@@ -210,14 +230,14 @@ class VisionWorker:
                     if rank == 0 and unique:
                         x, y = location
                         scores[max(0, y-height//2):y+height//2+1, max(0, x-width//2):x+width//2+1] = -1
-            for scale in scales:
-                inspect(scale)
+            for scale_x, scale_y in scales:
+                inspect(scale_x, scale_y)
             if request.get("refineScales") and local_best["score"] >= 0.45:
-                center = local_best["scale"]
+                center_x, center_y = local_best["scaleX"], local_best["scaleY"]
                 for delta in (-0.025, -0.02, -0.015, -0.01, -0.005, 0.005, 0.01, 0.015, 0.02, 0.025):
-                    scale = center * (1 + delta)
-                    if 0.1 <= scale <= 5:
-                        inspect(scale)
+                    scale_x, scale_y = center_x * (1 + delta), center_y * (1 + delta)
+                    if 0.1 <= scale_x <= 5 and 0.1 <= scale_y <= 5:
+                        inspect(scale_x, scale_y)
         if best["found"] and unique:
             a = best["bounds"]
             for other in candidates:
@@ -231,8 +251,10 @@ class VisionWorker:
             best.pop("assetId", None)
             best.pop("bounds", None)
             best.pop("scale", None)
+            best.pop("scaleX", None)
+            best.pop("scaleY", None)
             best.setdefault("reason", "belowThreshold")
-        best["matchingVersion"] = 2
+        best["matchingVersion"] = matching_version
         return best
 
     def ocr(self, request):

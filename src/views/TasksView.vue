@@ -10,11 +10,12 @@ import RunLauncher from '../components/RunLauncher.vue';
 import SchedulesPanel from '../components/SchedulesPanel.vue';
 import {
   calibrationIssues,
-  referencedAssets,
+  portableIssues,
   portabilityWarnings,
   type CalibrationIssue,
 } from '../calibration';
 const calibrationTask = ref<TaskDefinition | null>(null);
+const sharingChecklist = ref(false);
 const app = useAppStore(),
   category = ref('all'),
   search = ref(''),
@@ -23,8 +24,16 @@ const checks = computed(
   () => new Map(app.tasks.map((task) => [task.id, calibrationIssues(task, app.tasks, app.assets)])),
 );
 const currentIssues = computed(() =>
-  calibrationTask.value ? checks.value.get(calibrationTask.value.id) || [] : [],
+  calibrationTask.value
+    ? sharingChecklist.value
+      ? portableIssues(calibrationTask.value, app.tasks, app.assets)
+      : checks.value.get(calibrationTask.value.id) || []
+    : [],
 );
+function openChecklist(task: TaskDefinition, sharing = false) {
+  sharingChecklist.value = sharing;
+  calibrationTask.value = task;
+}
 function openCalibration(issue: CalibrationIssue) {
   calibrationTask.value = null;
   app.editTask(issue.task, issue.nodeId, !issue.nodeId);
@@ -37,7 +46,7 @@ const filtered = computed(() =>
   ),
 );
 function create() {
-  app.editTask(newTask());
+  app.editTask(newTask(app.settings));
 }
 function duplicate(task: TaskDefinition) {
   const copy = clone(task);
@@ -55,10 +64,16 @@ async function remove(task: TaskDefinition) {
   });
 }
 interface ImportResult {
+  /** 导入后的任务和子流程。 */
   tasks: TaskDefinition[];
+  /** 导入后的本地素材。 */
   assets: AssetDefinition[];
+  /** 沿用成功校准记录的素材数量。 */
   verifiedAssetCount: number;
+  /** 仍需要制作方校准的素材数量。 */
   pendingAssetCount: number;
+  /** ZIP 清单版本，旧包未携带完整分享配置。 */
+  manifestVersion: number;
 }
 async function importBundle() {
   await attempt(async () => {
@@ -69,31 +84,20 @@ async function importBundle() {
     if (typeof path !== 'string') return;
     const result = await ipc<ImportResult>('import_task', { path });
     await app.refresh();
-    const summary = `已导入 ${result.tasks.length} 个任务、${result.assets.length} 个素材：${result.verifiedAssetCount} 个沿用校准，${result.pendingAssetCount} 个仍需校准（不会自动运行）`;
-    if (result.pendingAssetCount) ElMessage.warning(summary);
+    const legacy = result.manifestVersion < 3;
+    const summary = `已导入 ${result.tasks.length} 个任务、${result.assets.length} 个素材：${result.verifiedAssetCount} 个沿用制作方校准，${result.pendingAssetCount} 个仍需校准（不会自动运行）。${legacy ? '旧任务包未固定取屏策略，缺失时使用本机默认；建议制作方用新版重新导出。' : '运行时沿用包内取屏和定位配置。'}`;
+    if (result.pendingAssetCount || legacy) ElMessage.warning(summary);
     else ElMessage.success(summary);
   });
 }
 async function exportBundle(task: TaskDefinition) {
   await attempt(async () => {
-    const referenced = referencedAssets(task, app.tasks, app.assets);
-    const pending = referenced.assets.filter((a) => !a.calibrated || !a.verifiedAt);
-    const warnings = [
-      ...portabilityWarnings(task, app.tasks),
-      ...(pending.length
-        ? [
-            `包内 ${referenced.assets.length} 个素材中有 ${pending.length} 个尚未校准：${pending
-              .map((a) => a.name)
-              .join('、')}。对方导入后仍需在自己的设备上校准这些素材。`,
-          ]
-        : []),
-      ...(referenced.missing
-        ? [`有 ${referenced.missing} 处节点引用了不存在的素材，导出包将无法运行。`]
-        : []),
-      ...(task.calibration
-        ? []
-        : ['根任务尚未记录屏幕分辨率，含 OCR 区域或固定坐标的节点在其他设备上无法换算。']),
-    ];
+    if (portableIssues(task, app.tasks, app.assets).length) {
+      openChecklist(task, true);
+      ElMessage.warning('请先完成分享准备清单，再导出跨设备任务包。');
+      return;
+    }
+    const warnings = portabilityWarnings(task, app.tasks);
     if (warnings.length) {
       await ElMessageBox.confirm(warnings.join('\n'), '导出前检查', {
         type: 'warning',
@@ -195,7 +199,7 @@ async function exportBundle(task: TaskDefinition) {
           ><button
             v-if="checks.get(task.id)?.length"
             class="calibration-warning calibration-button"
-            @click="calibrationTask = task"
+            @click="openChecklist(task)"
           >
             待校准 · 查看清单</button
           ><span v-else>{{ dateText(task.updatedAt).split(' ')[0] }}</span>
@@ -220,13 +224,15 @@ async function exportBundle(task: TaskDefinition) {
       <Icon name="info" />
       <div>
         <b>任务包包含完整流程和引用素材</b>
-        <p>导入包沿用制作方的素材校准与适配规则；运行时自动定位。未校准的素材仍需补充验证。</p>
+        <p>
+          新版任务包包含制作方确认的定位、素材基准和取屏策略。接收设备沿用配置，无需重复取点或校准。
+        </p>
       </div>
     </div></template
   ><SchedulesPanel v-else />
   <el-dialog
     :model-value="!!calibrationTask"
-    :title="`${calibrationTask?.name || ''} · 校准清单`"
+    :title="`${calibrationTask?.name || ''} · ${sharingChecklist ? '分享准备清单' : '校准清单'}`"
     width="720"
     @close="calibrationTask = null"
   >

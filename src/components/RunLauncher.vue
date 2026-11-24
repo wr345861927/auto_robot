@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { useAppStore, ipc, attempt } from '../store';
 import type { TaskDefinition } from '../types';
+import { effectiveCapturePolicy } from '../types';
 import { portabilityWarnings } from '../calibration';
 import Icon from './Icon.vue';
 const props = defineProps<{ task: TaskDefinition }>();
@@ -13,6 +14,7 @@ const app = useAppStore(),
 const errors = ref<string[]>([]);
 const devices = computed(() => app.connected);
 const device = computed(() => devices.value.find((d) => d.serial === serial.value));
+const capturePolicy = computed(() => effectiveCapturePolicy(props.task, app.settings));
 const resolutionWarnings = computed(() => {
   const calibration = props.task.calibration;
   if (!calibration || !calibration.width || !calibration.height) return [];
@@ -28,7 +30,11 @@ const resolutionWarnings = computed(() => {
       `目标设备分辨率 ${label(target.width, target.height)} 与任务校准 ${label(calibration.width, calibration.height)} 不一致，将按节点布局和图片锚点自动适配。识别目标使用当前设备坐标。`,
     );
   }
-  if (target?.width && target.height && Math.abs(target.width / target.height - calibration.width / calibration.height) > 0.005)
+  if (
+    target?.width &&
+    target.height &&
+    Math.abs(target.width / target.height - calibration.width / calibration.height) > 0.005
+  )
     warnings.push(...portabilityWarnings(props.task, app.tasks));
   return warnings;
 });
@@ -56,6 +62,15 @@ async function start() {
     ><div class="dialog-task">
       <strong>{{ task.name }}</strong>
       <p>同一设备的任务依次执行；任务内可使用并行分支，不同设备可同时运行。</p>
+      <p>
+        本次取屏：{{
+          capturePolicy.screenSource === 'video'
+            ? `视频流 ${capturePolicy.streamFps} FPS`
+            : '截图缓存'
+        }}{{
+          task.capturePolicy ? '，沿用任务配置' : '，沿用本机默认'
+        }}。子流程和并行分支使用同一策略，加入队列后固定。
+      </p>
     </div>
     <el-form label-position="top"
       ><el-form-item label="目标设备"

@@ -33,7 +33,15 @@ fn trusted_calibration(asset: &Value) -> bool {
 }
 pub fn export(core: &Core, task_id: &str, path: &Path) -> Result<()> {
     let (tasks, assets) = validation::maps(core)?;
+    let errors = validation::portable_errors(task_id, &tasks, &assets);
+    if !errors.is_empty() {
+        return Err(format!(
+            "请制作方完成分享准备后再导出：{}",
+            errors.join("；")
+        ));
+    }
     let closure = validation::closure(task_id, &tasks)?;
+    let settings = core.settings();
     let mut exported = Vec::new();
     let mut ids = HashSet::new();
     for id in closure {
@@ -41,39 +49,55 @@ pub fn export(core: &Core, task_id: &str, path: &Path) -> Result<()> {
         for node in arr(task, "nodes") {
             ids.extend(validation::asset_ids(&node["params"]));
         }
-        exported.push(task.clone());
+        let mut copy = task.clone();
+        copy["capturePolicy"] = crate::runtime::resolve_capture_policy(task, &settings)?;
+        exported.push(copy);
     }
-    // Older clients must reject geometry they cannot interpret instead of clicking incorrectly.
-    let portable = exported.iter().any(|task| {
-        s(task, "viewportMode") == "blackBars"
-            || arr(task, "nodes").iter().any(|node| {
-                node["params"]["adaptation"].is_object() || b(&node["params"], "requireUnique")
-            })
-    });
-    let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-    let mut zip = ZipWriter::new(File::create(path).map_err(|e| e.to_string())?);
+    if ids.len() + 1 > 2000 {
+        return Err("任务包最多包含 1999 个素材，请拆分任务".into());
+    }
+    let mut files = Vec::new();
+    let mut total = 0usize;
     let mut asset_values = Vec::new();
     for id in ids {
         let mut asset = assets.get(&id).cloned().ok_or("导出素材不存在")?;
         let bytes = fs::read(s(&asset, "path")).map_err(|e| e.to_string())?;
+        if bytes.len() > 30 * 1024 * 1024 {
+            return Err(format!(
+                "素材「{}」超过任务包单文件 30MB 限制",
+                s(&asset, "name")
+            ));
+        }
+        total += bytes.len();
+        if total > 300 * 1024 * 1024 {
+            return Err("任务包内容超过 300MB，请拆分任务".into());
+        }
         let relative = format!("assets/{}.png", util::id());
-        zip.start_file(&relative, options)
-            .map_err(|e| e.to_string())?;
-        zip.write_all(&bytes).map_err(|e| e.to_string())?;
+        files.push((relative.clone(), bytes));
         strip_local_fields(&mut asset);
         asset["path"] = json!(relative);
         asset_values.push(asset);
     }
-    zip.start_file("manifest.json", options)
-        .map_err(|e| e.to_string())?;
-    zip.write_all(
-        &serde_json::to_vec_pretty(
-            &json!({"schemaVersion":if portable {2} else {1},"rootTaskId":task_id,"tasks":exported,"assets":asset_values}),
-        )
-        .map_err(|e| e.to_string())?,
+    let manifest = serde_json::to_vec_pretty(
+        &json!({"schemaVersion":3,"rootTaskId":task_id,"tasks":exported,"assets":asset_values}),
     )
     .map_err(|e| e.to_string())?;
-    zip.finish().map_err(|e| e.to_string())?;
+    if manifest.len() > 30 * 1024 * 1024 || total + manifest.len() > 300 * 1024 * 1024 {
+        return Err("任务包描述或总内容超过导入限制，请拆分任务".into());
+    }
+    files.push(("manifest.json".into(), manifest));
+    // 在创建目标文件前生成完整 ZIP，避免导出一个接收端必然拒绝的包。
+    let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let mut zip = ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, bytes) in files {
+        zip.start_file(&name, options).map_err(|e| e.to_string())?;
+        zip.write_all(&bytes).map_err(|e| e.to_string())?;
+    }
+    let bytes = zip.finish().map_err(|e| e.to_string())?.into_inner();
+    if bytes.len() > 300 * 1024 * 1024 {
+        return Err("压缩任务包超过 300MB，请拆分任务".into());
+    }
+    fs::write(path, bytes).map_err(|e| e.to_string())?;
     Ok(())
 }
 pub fn import(core: &Core, path: &Path) -> Result<Value> {
@@ -125,7 +149,8 @@ pub fn import(core: &Core, path: &Path) -> Result<Value> {
             .ok_or("导入包缺少 manifest.json")?,
     )
     .map_err(|e| e.to_string())?;
-    if !matches!(manifest["schemaVersion"].as_u64(), Some(1 | 2)) {
+    let manifest_version = manifest["schemaVersion"].as_u64().unwrap_or(0);
+    if !matches!(manifest_version, 1 | 2 | 3) {
         return Err("不支持的导入包版本".into());
     }
     let original_tasks = arr(&manifest, "tasks");
@@ -160,6 +185,17 @@ pub fn import(core: &Core, path: &Path) -> Result<Value> {
     if task_ids.len() != original_tasks.len() || asset_ids.len() != original_assets.len() {
         return Err("导入 ID 重复".into());
     }
+    let root_id = task_ids
+        .get(s(&manifest, "rootTaskId"))
+        .ok_or("导入包根任务不存在")?
+        .clone();
+    if manifest_version == 3
+        && original_tasks
+            .iter()
+            .any(|task| !task["capturePolicy"].is_object())
+    {
+        return Err("版本 3 任务包缺少制作方运行取屏配置".into());
+    }
     let stage = core.data.join(format!("import-{}", util::id()));
     util::mkdir(&stage)?;
     let result = (|| {
@@ -171,6 +207,15 @@ pub fn import(core: &Core, path: &Path) -> Result<Value> {
             let bytes = entries.get(s(&asset, "path")).ok_or("导入包缺少引用图片")?;
             let img = image::load_from_memory(bytes).map_err(|e| format!("导入图片无效: {e}"))?;
             let id = asset_ids.get(s(&asset, "id")).unwrap().clone();
+            if !asset["referenceViewport"].is_null()
+                && !crate::adaptation::rect_valid(
+                    &asset["referenceViewport"],
+                    util::n(&asset, "referenceWidth", 0.0),
+                    util::n(&asset, "referenceHeight", 0.0),
+                )
+            {
+                return Err(format!("素材「{}」的原始内容区无效", s(&asset, "name")));
+            }
             let file = stage.join(format!("{id}.png"));
             let target = core.data.join("assets").join(format!("{id}.png"));
             img.save(&file).map_err(|e| e.to_string())?;
@@ -188,6 +233,7 @@ pub fn import(core: &Core, path: &Path) -> Result<Value> {
                     object.remove("referenceWidth");
                     object.remove("referenceHeight");
                     object.remove("verifiedAt");
+                    object.remove("referenceViewport");
                 }
                 pending += 1;
             }
@@ -241,6 +287,12 @@ pub fn import(core: &Core, path: &Path) -> Result<Value> {
             }
             validation::closure(s(task, "id"), &tasks)?;
         }
+        if manifest_version == 3 {
+            let errors = validation::portable_errors(&root_id, &tasks, &assets);
+            if !errors.is_empty() {
+                return Err(format!("任务包尚未在制作端准备完整：{}", errors.join("；")));
+            }
+        }
         let mut batch = Vec::new();
         for (id, asset) in &assets {
             fs::rename(stage.join(format!("{id}.png")), s(asset, "path"))
@@ -260,5 +312,7 @@ pub fn import(core: &Core, path: &Path) -> Result<Value> {
         "assets": assets,
         "verifiedAssetCount": verified,
         "pendingAssetCount": pending,
+        "manifestVersion": manifest_version,
+        "rootTaskId": root_id,
     }))
 }

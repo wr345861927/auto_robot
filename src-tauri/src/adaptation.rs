@@ -88,49 +88,115 @@ pub fn transform(
             ty: n(found, "y", 0.0) - n(reference, "y", 0.0) * sy,
         });
     }
-    let sx = n(viewport, "width", 0.0) / n(&reference, "width", 1.0);
-    let sy = if mode.is_empty() || mode == "stretch" {
-        n(viewport, "height", 0.0) / n(&reference, "height", 1.0)
-    } else {
-        sx
-    };
-    let align = match mode {
-        "" | "stretch" | "top" => 0.0,
-        "center" => 0.5,
-        "bottom" => 1.0,
+    let rx = n(viewport, "width", 0.0) / n(&reference, "width", 1.0);
+    let ry = n(viewport, "height", 0.0) / n(&reference, "height", 1.0);
+    let (sx, sy, align_x, align_y) = match mode {
+        "" | "stretch" => (rx, ry, 0.0, 0.0),
+        "top" => (rx, rx, 0.0, 0.0),
+        "center" => (rx, rx, 0.0, 0.5),
+        "bottom" => (rx, rx, 0.0, 1.0),
+        "layout" => {
+            let scale = match s(a, "scaleBy") {
+                "width" => rx,
+                "height" => ry,
+                _ => return Err("等比布局需要选择按宽度或高度缩放".into()),
+            };
+            let align_x = match s(a, "alignX") {
+                "left" => 0.0,
+                "center" => 0.5,
+                "right" => 1.0,
+                _ => return Err("等比布局的水平对齐方式无效".into()),
+            };
+            let align_y = match s(a, "alignY") {
+                "top" => 0.0,
+                "center" => 0.5,
+                "bottom" => 1.0,
+                _ => return Err("等比布局的垂直对齐方式无效".into()),
+            };
+            (scale, scale, align_x, align_y)
+        }
         _ => return Err("未知坐标适配方式".into()),
     };
     Ok(Transform {
         sx,
         sy,
-        tx: n(viewport, "x", 0.0) - n(&reference, "x", 0.0) * sx,
+        tx: n(viewport, "x", 0.0) - n(&reference, "x", 0.0) * sx
+            + (n(viewport, "width", 0.0) - n(&reference, "width", 0.0) * sx) * align_x,
         ty: n(viewport, "y", 0.0) - n(&reference, "y", 0.0) * sy
-            + (n(viewport, "height", 0.0) - n(&reference, "height", 0.0) * sy) * align,
+            + (n(viewport, "height", 0.0) - n(&reference, "height", 0.0) * sy) * align_y,
     })
 }
-/// Preserve all explicit centres before adding bounded neighbouring scales.
-pub fn scales(base: &[f64], short: f64, long: f64) -> Vec<f64> {
-    let mut out = Vec::new();
-    let mut add = |v: f64| {
-        if v.is_finite()
-            && (0.1..=5.0).contains(&v)
-            && !out.iter().any(|x: &f64| (x - v).abs() < 0.002)
+/// Keep exact author/geometry centres, then cover uniform-scale gaps without a 2-D grid.
+pub fn scales_xy(base: &[f64], rx: f64, ry: f64) -> Vec<Value> {
+    // Leave ten slots for local refinement; all matching work stays within 256 sizes.
+    const LIMIT: usize = 246;
+    let valid = |v: f64| v.is_finite() && (0.1..=5.0).contains(&v);
+    let mut pairs: Vec<(f64, f64)> = Vec::new();
+    let add = |pairs: &mut Vec<(f64, f64)>, x: f64, y: f64| {
+        if pairs.len() < LIMIT
+            && valid(x)
+            && valid(y)
+            && !pairs
+                .iter()
+                .any(|&(px, py)| (px / x - 1.0).abs() < 0.000001 && (py / y - 1.0).abs() < 0.000001)
         {
-            out.push(v);
+            pairs.push((x, y));
         }
     };
+    // A validated caller supplies at most 32 bases: all 128 exact centres fit.
     for &b in base {
-        add(b * short);
-        add(b * long);
-        add(b);
+        add(&mut pairs, b, b);
+        add(&mut pairs, b * rx, b * rx);
+        add(&mut pairs, b * ry, b * ry);
+        add(&mut pairs, b * rx, b * ry);
     }
-    for &b in base {
-        for ratio in [short, long] {
-            for offset in [0.9, 0.95, 0.97, 1.03, 1.05, 1.1] {
-                add(b * ratio * offset);
+    if rx.is_finite()
+        && ry.is_finite()
+        && rx > 0.0
+        && ry > 0.0
+        && ((rx - 1.0).abs() > 0.000001 || (ry - 1.0).abs() > 0.000001)
+    {
+        let lower = (rx.min(ry) * 0.9).min(1.0);
+        let upper = (rx.max(ry) * 1.1).max(1.0);
+        let mut intervals: Vec<(f64, f64)> = base
+            .iter()
+            .filter(|&&b| valid(b))
+            .filter_map(|&b| {
+                let low = (b * lower).max(0.1);
+                let high = (b * upper).min(5.0);
+                (high > low).then(|| (low.ln(), high.ln()))
+            })
+            .collect();
+        intervals.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut merged: Vec<(f64, f64)> = Vec::new();
+        for (low, high) in intervals {
+            if let Some(previous) = merged.last_mut() {
+                if low <= previous.1 {
+                    previous.1 = previous.1.max(high);
+                    continue;
+                }
+            }
+            merged.push((low, high));
+        }
+        let length: f64 = merged.iter().map(|(low, high)| high - low).sum();
+        // Aim for 2% spacing; use the whole range at lower density if the cap binds.
+        let samples = ((length / 1.02_f64.ln()).ceil() as usize).min(LIMIT - pairs.len());
+        if samples > 0 {
+            for index in 0..samples {
+                let mut distance = length * (index as f64 + 0.5) / samples as f64;
+                for &(low, high) in &merged {
+                    if distance <= high - low {
+                        let scale = (low + distance).exp();
+                        add(&mut pairs, scale, scale);
+                        break;
+                    }
+                    distance -= high - low;
+                }
             }
         }
     }
-    out.truncate(256);
-    out
+    pairs
+        .into_iter()
+        .map(|(x, y)| json!({"x":x,"y":y}))
+        .collect()
 }

@@ -197,7 +197,7 @@ pub fn save_settings(state: State<'_>, settings: Value) -> Result<()> {
         return Err("ADB 路径不是现有文件".into());
     }
     state.store.put("settings", "app", &settings)?;
-    state.streams.reset();
+    state.streams.reset_idle();
     Ok(())
 }
 #[tauri::command]
@@ -206,9 +206,18 @@ pub async fn crop_asset(
     frame_id: String,
     name: String,
     rect: Value,
+    viewport_mode: Option<String>,
 ) -> Result<Value> {
     let core = state.inner().clone();
-    blocking(move || core.crop(&frame_id, &name, &rect)).await
+    blocking(move || {
+        core.crop(
+            &frame_id,
+            &name,
+            &rect,
+            viewport_mode.as_deref().unwrap_or("screen"),
+        )
+    })
+    .await
 }
 #[tauri::command]
 pub async fn import_asset(state: State<'_>, path: String) -> Result<Value> {

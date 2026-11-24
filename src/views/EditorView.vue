@@ -7,8 +7,25 @@ import { Controls } from '@vue-flow/controls';
 import { MiniMap } from '@vue-flow/minimap';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { useAppStore, ipc, attempt, native } from '../store';
-import { clone, uid, newTask, nodeMeta, handlesFor, handleLabel, statusNames } from '../types';
-import type { TaskDefinition, NodeDefinition, NodeType, Frame, Rect, UiNode } from '../types';
+import {
+  clone,
+  uid,
+  newTask,
+  nodeMeta,
+  handlesFor,
+  handleLabel,
+  statusNames,
+  effectiveCapturePolicy,
+} from '../types';
+import type {
+  TaskDefinition,
+  NodeDefinition,
+  NodeType,
+  Frame,
+  Rect,
+  UiNode,
+  CapturePolicy,
+} from '../types';
 import Icon from '../components/Icon.vue';
 import NodeProperties from '../components/NodeProperties.vue';
 import ScreenInspector from '../components/ScreenInspector.vue';
@@ -32,7 +49,7 @@ interface EditorNode {
   data: NodeDefinition;
 }
 const app = useAppStore();
-const draft = ref<TaskDefinition>(clone(app.editorTask || newTask())),
+const draft = ref<TaskDefinition>(clone(app.editorTask || newTask(app.settings))),
   nodes = ref<EditorNode[]>([]),
   edges = ref<EditorEdge[]>([]),
   selectedId = ref(''),
@@ -51,6 +68,15 @@ const draft = ref<TaskDefinition>(clone(app.editorTask || newTask())),
   logBranch = ref(''),
   stepBranch = ref('');
 const clearedLogIds = ref(new Set<string>());
+const capturePolicy = computed(() => effectiveCapturePolicy(draft.value, app.settings));
+function updateCapturePolicy(change: Partial<CapturePolicy>) {
+  checkpoint();
+  draft.value.capturePolicy = {
+    screenSource: capturePolicy.value.screenSource,
+    streamFps: capturePolicy.value.streamFps,
+    ...change,
+  };
+}
 const { screenToFlowCoordinate, fitView, updateNodeInternals } = useVueFlow('task-editor');
 const activeRun = computed(() =>
   app.runs.find(
@@ -975,6 +1001,41 @@ onUnmounted(() => {
             ><el-input-number v-model="draft.limits.maxSteps" :min="1" :max="1000000"
           /></el-form-item>
         </div>
+        <el-form-item label="任务运行取屏方式">
+          <el-radio-group
+            :model-value="capturePolicy.screenSource"
+            @update:model-value="
+              updateCapturePolicy({ screenSource: $event as CapturePolicy['screenSource'] })
+            "
+          >
+            <el-radio-button value="screenshot">截图缓存</el-radio-button>
+            <el-radio-button value="video">视频流最新画面</el-radio-button>
+          </el-radio-group>
+          <p class="helper">
+            根任务及其子流程、并行分支使用同一策略；节点选择“ADB
+            重新截图”时仍强制重新截图。配置随任务包保存，不改变接收电脑的全局设置。
+          </p>
+          <p v-if="!draft.capturePolicy" class="helper">
+            此旧任务尚未固定取屏方式，当前沿用本机默认；选择后保存可固定，导出时也会固定当前有效设置。
+          </p>
+          <el-button
+            v-if="!draft.capturePolicy"
+            link
+            type="primary"
+            @click="updateCapturePolicy({})"
+          >
+            固定当前取屏设置
+          </el-button>
+        </el-form-item>
+        <el-form-item v-if="capturePolicy.screenSource === 'video'" label="任务视频帧率 / FPS">
+          <el-input-number
+            :model-value="capturePolicy.streamFps"
+            :min="1"
+            :max="60"
+            :precision="0"
+            @update:model-value="updateCapturePolicy({ streamFps: $event ?? 10 })"
+          />
+        </el-form-item>
         <el-form-item label="节点执行间隔 / 毫秒">
           <el-input-number
             :model-value="draft.nodeIntervalMs ?? 0"

@@ -24,9 +24,18 @@ export interface Rect {
   height: number;
 }
 export interface Calibration {
+  /** 制作设备截图宽度。 */
   width: number;
+  /** 制作设备截图高度。 */
   height: number;
+  /** 制作设备截图内的有效内容区域。 */
   viewport?: Rect;
+}
+export interface CapturePolicy {
+  /** 节点复用画面时使用截图缓存或视频流。 */
+  screenSource: 'screenshot' | 'video';
+  /** 视频流采集帧率上限，取值为 1 至 60。 */
+  streamFps: number;
 }
 export interface NodeDefinition {
   id: string;
@@ -43,33 +52,61 @@ export interface EdgeDefinition {
   sourceHandle: string;
 }
 export interface TaskDefinition {
+  /** 任务结构版本。 */
   schemaVersion: 1;
+  /** 任务唯一标识。 */
   id: string;
+  /** 任务显示名称。 */
   name: string;
+  /** 制作方填写的任务说明。 */
   description: string;
+  /** 任务所属分类。 */
   category: 'game' | 'general' | 'subflow';
+  /** 流程入口节点标识。 */
   entryNodeId: string;
+  /** 流程节点列表。 */
   nodes: NodeDefinition[];
+  /** 节点之间的执行连线。 */
   edges: EdgeDefinition[];
+  /** 任务初始变量。 */
   variables: Record<string, any>;
   /** 节点完成后进入下一节点前的等待毫秒数，省略时为 0。 */
   nodeIntervalMs?: number;
+  /** 运行时长、步骤和耗材限制。 */
   limits: { maxDurationSecs: number; maxSteps: number; maxConsumables: number };
+  /** 制作设备的参考截图与内容区域。 */
   calibration?: Calibration;
+  /** 使用整屏或排除边缘纯黑条。 */
   viewportMode?: 'screen' | 'blackBars';
+  /** 根任务运行的取屏策略；旧任务缺失时沿用本机默认。 */
+  capturePolicy?: CapturePolicy;
+  /** 最近一次保存时间。 */
   updatedAt: string;
 }
 export interface AssetDefinition {
+  /** 素材结构版本。 */
   schemaVersion?: 1;
+  /** 素材唯一标识。 */
   id: string;
+  /** 素材显示名称。 */
   name: string;
+  /** 当前电脑上的素材文件路径。 */
   path: string;
+  /** 素材图片宽度。 */
   width: number;
+  /** 素材图片高度。 */
   height: number;
+  /** 是否已成功验证图片匹配。 */
   calibrated: boolean;
+  /** 素材原始截图的参考宽度。 */
   referenceWidth?: number;
+  /** 素材原始截图的参考高度。 */
   referenceHeight?: number;
+  /** 素材原始截图内的有效内容区域，不能借用任务区域。 */
+  referenceViewport?: Rect;
+  /** 最近一次成功匹配验证时间。 */
   verifiedAt?: string;
+  /** 素材创建时间。 */
   createdAt: string;
   /** 素材随任务包导入到本机的时间；本机截取或导入图片的素材没有此字段。 */
   importedAt?: string;
@@ -399,7 +436,15 @@ export const handleLabel: Record<string, string> = {
   false: '不满足',
   error: '异常',
 };
-export function newTask(): TaskDefinition {
+export function effectiveCapturePolicy(
+  task: TaskDefinition,
+  defaults: CapturePolicy,
+): CapturePolicy {
+  return task.capturePolicy || defaults;
+}
+export function newTask(
+  defaults: CapturePolicy = { screenSource: 'screenshot', streamFps: 10 },
+): TaskDefinition {
   const id = uid();
   const first = uid();
   return {
@@ -408,6 +453,7 @@ export function newTask(): TaskDefinition {
     name: '未命名任务',
     description: '',
     category: 'general',
+    capturePolicy: { screenSource: defaults.screenSource, streamFps: defaults.streamFps },
     entryNodeId: first,
     nodes: [
       {

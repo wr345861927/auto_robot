@@ -228,11 +228,22 @@ impl Core {
         self.register_frame(serial, bytes, json!({"source":"adb"}))
     }
     pub fn current_screen(&self, serial: &str, cancelled: impl Fn() -> bool) -> Result<Value> {
+        if let Some(fps) = self.streams.active_run_fps(serial)? {
+            return self.video_screen_with_fps(serial, fps, cancelled);
+        }
         let settings = self.settings();
-        if s(&settings, "screenSource") != "video" {
+        self.current_screen_with_policy(serial, &settings, cancelled)
+    }
+    pub fn current_screen_with_policy(
+        &self,
+        serial: &str,
+        policy: &Value,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Value> {
+        if s(policy, "screenSource") != "video" {
             return self.capture(serial, cancelled);
         }
-        match self.video_screen(serial, &cancelled) {
+        match self.video_screen_with_fps(serial, n(policy, "streamFps", 10.0) as u64, &cancelled) {
             Ok(frame) => Ok(frame),
             Err(error) => {
                 let mut frame = self.capture(serial, &cancelled)?;
@@ -244,12 +255,17 @@ impl Core {
     /// 预览直接读取视频流；异常交给界面提示，不触发 ADB 补拍。
     pub fn video_screen(&self, serial: &str, cancelled: impl Fn() -> bool) -> Result<Value> {
         let settings = self.settings();
-        let result = self.streams.frame(
-            serial,
-            &self.adb().path,
-            n(&settings, "streamFps", 10.0) as u64,
-            &cancelled,
-        );
+        self.video_screen_with_fps(serial, n(&settings, "streamFps", 10.0) as u64, cancelled)
+    }
+    pub fn video_screen_with_fps(
+        &self,
+        serial: &str,
+        fps: u64,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Value> {
+        let result = self
+            .streams
+            .frame(serial, &self.adb().path, fps, &cancelled);
         if cancelled() {
             return Err("运行已停止".into());
         }
@@ -328,15 +344,32 @@ impl Core {
         self.store.put("asset", s(&value, "id"), &value)?;
         Ok(value)
     }
-    pub fn crop(&self, frame_id: &str, name: &str, rect: &Value) -> Result<Value> {
+    pub fn crop(
+        &self,
+        frame_id: &str,
+        name: &str,
+        rect: &Value,
+        viewport_mode: &str,
+    ) -> Result<Value> {
+        if !["", "screen", "blackBars"].contains(&viewport_mode) {
+            return Err("显示区域模式无效".into());
+        }
         let frame = self.frame(frame_id)?;
         let img = image::open(s(&frame, "path")).map_err(|e| e.to_string())?;
         let (x, y, w, h) = rect_bounds(rect, img.width(), img.height())?;
+        let viewport = if viewport_mode == "blackBars" {
+            Some(self.frame_viewport(&frame, &json!({"viewportMode":"blackBars"}), &|| false)?)
+        } else {
+            None
+        };
         let crop = img.crop_imm(x, y, w, h);
         let id = util::id();
         let target = self.data.join("assets").join(format!("{id}.png"));
         crop.save(&target).map_err(|e| e.to_string())?;
-        let value = json!({"id":id,"name":name,"path":target,"width":w,"height":h,"calibrated":false,"referenceWidth":img.width(),"referenceHeight":img.height(),"createdAt":util::now()});
+        let mut value = json!({"id":id,"name":name,"path":target,"width":w,"height":h,"calibrated":false,"referenceWidth":img.width(),"referenceHeight":img.height(),"createdAt":util::now()});
+        if let Some(viewport) = viewport {
+            value["referenceViewport"] = viewport;
+        }
         self.store.put("asset", s(&value, "id"), &value)?;
         Ok(value)
     }
@@ -361,7 +394,7 @@ impl Core {
         assets: Option<&HashMap<String, Value>>,
         cancelled: impl Fn() -> bool,
     ) -> Result<Value> {
-        self.inspect_inner(frame, kind, params, assets, &cancelled)
+        self.inspect_inner(frame, kind, params, assets, None, &cancelled)
     }
     fn inspect_inner(
         &self,
@@ -369,6 +402,7 @@ impl Core {
         kind: &str,
         params: &Value,
         assets: Option<&HashMap<String, Value>>,
+        current_viewport: Option<&Value>,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Value> {
         if kind == "geometry" {
@@ -392,8 +426,28 @@ impl Core {
         request["imagePath"] = frame["path"].clone();
         let frame_w = n(frame, "width", 0.0);
         let frame_h = n(frame, "height", 0.0);
+        let reference_w = n(params, "calibrationWidth", frame_w);
+        let reference_h = n(params, "calibrationHeight", frame_h);
+        if (reference_w > reference_h) != (frame_w > frame_h) {
+            return Err("屏幕方向与任务参考方向不同，请恢复方向后识别".into());
+        }
+        let viewport = match current_viewport {
+            Some(viewport) => viewport.clone(),
+            None => self.frame_viewport(frame, params, cancelled)?,
+        };
         let geometry = if params.get("roi").is_some_and(|r| r.is_object()) {
-            Some(self.adapt_geometry(frame, params, assets, &cancelled)?)
+            if params.get("calibrationWidth").is_none() && params.get("calibrationHeight").is_none()
+            {
+                // 普通素材验证的框选区域已经属于当前帧；跨设备预览才携带任务参考尺寸。
+                Some(crate::adaptation::Transform {
+                    sx: 1.0,
+                    sy: 1.0,
+                    tx: 0.0,
+                    ty: 0.0,
+                })
+            } else {
+                Some(self.adapt_geometry_in_viewport(frame, params, assets, &viewport, cancelled)?)
+            }
         } else {
             None
         };
@@ -422,21 +476,44 @@ impl Core {
                     };
                     let rw = n(&asset, "referenceWidth", frame_w);
                     let rh = n(&asset, "referenceHeight", frame_h);
-                    let scales = if (frame_w - rw).abs() < 0.01 && (frame_h - rh).abs() < 0.01 {
-                        base.clone()
+                    if rw <= 0.0 || rh <= 0.0 {
+                        return Err(format!(
+                            "素材「{}」的参考尺寸无效，请在制作端重新采集",
+                            s(&asset, "name")
+                        ));
+                    }
+                    if (rw > rh) != (frame_w > frame_h) {
+                        return Err(format!(
+                            "素材「{}」的参考方向与当前屏幕不同",
+                            s(&asset, "name")
+                        ));
+                    }
+                    let reference = if s(params, "viewportMode") == "blackBars" {
+                        let reference = &asset["referenceViewport"];
+                        if !crate::adaptation::rect_valid(reference, rw, rh) {
+                            return Err(format!(
+                                "素材「{}」缺少有效的原始内容区，请制作方重新采集后导出",
+                                s(&asset, "name")
+                            ));
+                        }
+                        reference.clone()
                     } else {
-                        crate::adaptation::scales(
-                            &base,
-                            frame_w / rw.max(1.0),
-                            frame_h / rh.max(1.0),
-                        )
+                        crate::adaptation::full(rw, rh)
                     };
-                    templates.push(json!({"id":id,"path":asset["path"],"scales":scales}));
+                    let rx = n(&viewport, "width", 0.0) / n(&reference, "width", 1.0);
+                    let ry = n(&viewport, "height", 0.0) / n(&reference, "height", 1.0);
+                    let scales = if (rx - 1.0).abs() < 0.000001 && (ry - 1.0).abs() < 0.000001 {
+                        base.iter().map(|v| json!({"x":v,"y":v})).collect()
+                    } else {
+                        crate::adaptation::scales_xy(&base, rx, ry)
+                    };
+                    templates.push(json!({"id":id,"path":asset["path"],"scalesXY":scales}));
                 }
                 if templates.is_empty() {
                     return Err("请至少选择一张匹配素材".into());
                 }
                 request["templates"] = json!(templates);
+                request.as_object_mut().unwrap().remove("scales");
                 request["refineScales"] = json!(true);
             }
             "ocr" => request["operation"] = json!("ocr"),
@@ -467,9 +544,10 @@ impl Core {
         if cancelled() {
             return Err("运行已停止".into());
         }
-        if kind == "match" && result["matchingVersion"].as_u64() != Some(2) {
+        if kind == "match" && result["matchingVersion"].as_u64() != Some(3) {
             return Err("视觉引擎版本不支持跨设备适配，请更新完整软件包".into());
         }
+        result["viewport"] = viewport;
         if let Some(transform) = geometry {
             result["adaptation"] = transform.json();
             result["roi"] = applied_roi.unwrap_or(Value::Null);
@@ -509,9 +587,10 @@ impl Core {
             asset["calibrated"] = json!(true);
             // Template pixels remain tied to their original capture dimensions.
             if n(&asset, "referenceWidth", 0.0) <= 0.0 || n(&asset, "referenceHeight", 0.0) <= 0.0 {
-                let scale = n(&result, "scale", 1.0).max(0.1);
-                asset["referenceWidth"] = json!(n(frame, "width", 0.0) / scale);
-                asset["referenceHeight"] = json!(n(frame, "height", 0.0) / scale);
+                let sx = n(&result, "scaleX", 1.0).max(0.1);
+                let sy = n(&result, "scaleY", 1.0).max(0.1);
+                asset["referenceWidth"] = json!(n(frame, "width", 0.0) / sx);
+                asset["referenceHeight"] = json!(n(frame, "height", 0.0) / sy);
             }
             asset["verifiedAt"] = json!(util::now());
             self.store.put("asset", id, &asset)?;
@@ -538,7 +617,10 @@ impl Core {
             &[("x", "y")]
         };
         if kind == "swipe" || params.get("x").is_some() {
-            let transform = self.adapt_geometry(frame, params, assets, &cancelled)?;
+            let viewport = self.frame_viewport(frame, params, &cancelled)?;
+            let transform =
+                self.adapt_geometry_in_viewport(frame, params, assets, &viewport, &cancelled)?;
+            action["viewport"] = viewport;
             for (x_key, y_key) in coordinates {
                 let (x, y) =
                     transform.point(n(params, x_key, f64::NAN), n(params, y_key, f64::NAN));
@@ -569,6 +651,15 @@ impl Core {
         assets: Option<&HashMap<String, Value>>,
         cancelled: impl Fn() -> bool,
     ) -> Result<crate::adaptation::Transform> {
+        let viewport = self.frame_viewport(frame, params, &cancelled)?;
+        self.adapt_geometry_in_viewport(frame, params, assets, &viewport, &cancelled)
+    }
+    fn frame_viewport(
+        &self,
+        frame: &Value,
+        params: &Value,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Value> {
         let viewport = if s(params, "viewportMode") == "blackBars" {
             self.vision.request(
                 json!({"operation":"viewport","imagePath":frame["path"]}),
@@ -579,6 +670,23 @@ impl Core {
         } else {
             crate::adaptation::full(n(frame, "width", 0.0), n(frame, "height", 0.0))
         };
+        if !crate::adaptation::rect_valid(
+            &viewport,
+            n(frame, "width", 0.0),
+            n(frame, "height", 0.0),
+        ) {
+            return Err("当前画面的显示区域无效".into());
+        }
+        Ok(viewport)
+    }
+    fn adapt_geometry_in_viewport(
+        &self,
+        frame: &Value,
+        params: &Value,
+        assets: Option<&HashMap<String, Value>>,
+        viewport: &Value,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<crate::adaptation::Transform> {
         let a = &params["adaptation"];
         let found = if s(a, "mode") == "anchor" {
             let id = s(a, "assetId");
@@ -591,11 +699,12 @@ impl Core {
                 }
             };
             // Use this exact frame; nested matching has no ROI or anchor.
-            let result = self.inspect(
+            let result = self.inspect_inner(
                 frame,
                 "match",
-                &json!({"assetIds":[id],"threshold":n(a,"threshold",0.9),"requireUnique":true}),
+                &json!({"assetIds":[id],"threshold":n(a,"threshold",0.9),"requireUnique":true,"viewportMode":params["viewportMode"]}),
                 Some(&selected),
+                Some(viewport),
                 &cancelled,
             )?;
             if !b(&result, "found") {
