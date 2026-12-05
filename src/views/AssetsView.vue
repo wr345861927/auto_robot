@@ -68,70 +68,125 @@ async function remove(asset: AssetDefinition) {
 }
 </script>
 <template>
-  <div class="page-heading">
-    <div>
-      <div class="eyebrow">VISUAL ASSET LIBRARY</div>
-      <h1>素材库</h1>
-      <p>管理图片模板，在真实设备上验证识别效果。</p>
-    </div>
-    <div class="actions">
-      <el-button @click="importAssets"><Icon name="upload" :size="16" />导入图片</el-button
-      ><el-button type="primary" @click="openCapture()"
-        ><Icon name="crop" :size="16" />从屏幕截取</el-button
-      >
-    </div>
-  </div>
-  <div class="library-toolbar">
-    <div class="filter-tabs">
-      <button :class="{ active: filter === 'all' }" @click="filter = 'all'">
-        全部 {{ app.assets.length }}</button
-      ><button :class="{ active: filter === 'ready' }" @click="filter = 'ready'">
-        已校准 {{ app.assets.filter((a) => a.calibrated).length }}</button
-      ><button :class="{ active: filter === 'pending' }" @click="filter = 'pending'">
-        待校准 {{ app.assets.filter((a) => !a.calibrated).length }}
-      </button>
-    </div>
-    <el-input v-model="search" placeholder="搜索素材名称…" clearable class="search-input"
-      ><template #prefix><Icon name="search" :size="16" /></template
-    ></el-input>
-  </div>
-  <div class="asset-grid">
-    <article v-for="asset in filtered" :key="asset.id" class="asset-card">
-      <button
-        class="asset-image"
-        @click="
-          selected = asset;
-          preview = true;
-        "
-      >
-        <img v-if="images[asset.id]" :src="images[asset.id]" :alt="asset.name" /><Icon
-          v-else
-          name="image"
-          :size="35"
-        /><span class="asset-dimensions">{{ asset.width }} × {{ asset.height }}</span>
-      </button>
-      <div class="asset-info">
-        <strong>{{ asset.name }}</strong>
-        <div>
-          <span class="asset-status" :class="asset.calibrated ? 'ready' : 'pending'"
-            ><span class="status-dot" :class="asset.calibrated ? 'good' : 'warning'" />{{
-              asset.calibrated
-                ? `${asset.importedAt ? '来自任务包 · 参考' : '已验证 · '}${asset.referenceWidth}×${asset.referenceHeight}`
-                : '待校准'
-            }}</span
-          ><button class="icon-button" aria-label="删除素材" @click="remove(asset)">
-            <Icon name="trash" :size="15" />
-          </button>
+    <header class="page-heading">
+        <h1>素材库</h1>
+        <div class="actions">
+            <el-button @click="importAssets">
+                <Icon name="upload" :size="16" />导入图片
+            </el-button>
+            <el-button type="primary" @click="openCapture()">
+                <Icon name="crop" :size="16" />从屏幕截取
+            </el-button>
         </div>
-      </div>
-    </article>
-  </div>
-  <div v-if="!filtered.length" class="panel empty-state large">
-    <div class="empty-illustration"><Icon name="image" :size="46" /></div>
-    <h3>给自动化一双眼睛</h3>
-    <p>从设备截图中截取按钮，或导入现有图片作为匹配模板。</p>
-    <el-button type="primary" plain @click="openCapture()">截取第一张素材</el-button>
-  </div>
+    </header>
+    <div class="library-toolbar">
+        <div class="filter-tabs" role="group" aria-label="素材校准状态">
+            <button
+                type="button"
+                :class="{ active: filter === 'all' }"
+                :aria-pressed="filter === 'all'"
+                @click="filter = 'all'"
+            >
+                全部 {{ app.assets.length }}
+            </button>
+            <button
+                type="button"
+                :class="{ active: filter === 'ready' }"
+                :aria-pressed="filter === 'ready'"
+                @click="filter = 'ready'"
+            >
+                已校准 {{ app.assets.filter((a) => a.calibrated).length }}
+            </button>
+            <button
+                type="button"
+                :class="{ active: filter === 'pending' }"
+                :aria-pressed="filter === 'pending'"
+                @click="filter = 'pending'"
+            >
+                待校准 {{ app.assets.filter((a) => !a.calibrated).length }}
+            </button>
+        </div>
+        <el-input
+            v-model="search"
+            aria-label="搜索素材名称"
+            placeholder="搜索素材名称…"
+            clearable
+            class="search-input"
+        >
+            <template #prefix><Icon name="search" :size="16" /></template>
+        </el-input>
+    </div>
+    <section class="panel">
+        <table v-if="filtered.length" class="library-table asset-list" aria-label="素材列表">
+            <colgroup>
+                <col />
+                <col class="asset-col-dimensions" />
+                <col class="asset-col-status" />
+                <col class="asset-col-actions" />
+            </colgroup>
+            <thead>
+                <tr>
+                    <th scope="col">素材</th>
+                    <th scope="col">图片尺寸</th>
+                    <th scope="col">校准状态</th>
+                    <th scope="col">操作</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr v-for="asset in filtered" :key="asset.id">
+                    <th scope="row">
+                        <button
+                            type="button"
+                            class="asset-identity"
+                            :title="asset.name"
+                            :aria-label="`预览素材 ${asset.name}`"
+                            @click="
+                                selected = asset;
+                                preview = true;
+                            "
+                        >
+                            <span class="asset-thumbnail">
+                                <img v-if="images[asset.id]" :src="images[asset.id]" alt="" />
+                                <Icon v-else name="image" :size="20" />
+                            </span>
+                            <strong>{{ asset.name }}</strong>
+                        </button>
+                    </th>
+                    <td class="asset-dimensions">{{ asset.width }} × {{ asset.height }}</td>
+                    <td>
+                        <span class="asset-status" :class="asset.calibrated ? 'ready' : 'pending'">
+                            <span class="status-dot" :class="asset.calibrated ? 'good' : 'warning'" />
+                            {{ asset.calibrated ? (asset.importedAt ? '来自任务包' : '已验证') : '待校准' }}
+                        </span>
+                        <small
+                            v-if="asset.calibrated && asset.referenceWidth && asset.referenceHeight"
+                            class="asset-reference"
+                        >
+                            参考尺寸 {{ asset.referenceWidth }} × {{ asset.referenceHeight }}
+                        </small>
+                    </td>
+                    <td>
+                        <button
+                            type="button"
+                            class="icon-button asset-delete"
+                            :aria-label="`删除素材 ${asset.name}`"
+                            title="删除素材"
+                            @click="remove(asset)"
+                        >
+                            <Icon name="trash" :size="16" />
+                        </button>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+        <div v-else class="library-empty" role="status">
+            <Icon name="image" :size="24" />
+            <div>
+                <strong>{{ app.assets.length ? '没有找到匹配素材' : '还没有素材' }}</strong>
+                <p>{{ app.assets.length ? '尝试其他关键词或分类。' : '可导入图片，或从已连接设备的屏幕截取。' }}</p>
+            </div>
+        </div>
+    </section>
   <div class="hint-panel">
     <Icon name="target" />
     <div>

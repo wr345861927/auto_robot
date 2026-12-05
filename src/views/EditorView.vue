@@ -127,6 +127,14 @@ const selectedNode = computed({
 const variableEditor = ref<InstanceType<typeof VariablesEditor>>(),
   calibrating = ref(false);
 const groups = ['感知', '动作', '逻辑'];
+function edgeStyle(handle: string) {
+    if (handle === 'error') {
+        return { stroke: 'var(--app-danger)' };
+    }
+    if (handle === 'false') {
+        return { stroke: 'var(--app-branch)' };
+    }
+}
 function applyTask(task: TaskDefinition) {
   draft.value = clone(task);
   nodes.value = task.nodes.map((n) => ({
@@ -140,10 +148,7 @@ function applyTask(task: TaskDefinition) {
     label: handleLabel[e.sourceHandle] || e.sourceHandle,
     type: 'smoothstep',
     animated: false,
-    style: {
-      stroke:
-        e.sourceHandle === 'error' ? '#e5a1a1' : e.sourceHandle === 'false' ? '#c0accf' : '#a3b0c7',
-    },
+    style: edgeStyle(e.sourceHandle),
   }));
   selectedEdge.value = '';
   if (!nodes.value.some((n) => n.id === selectedId.value)) selectedId.value = '';
@@ -340,7 +345,7 @@ function connect(connection: Connection) {
     sourceHandle,
     label: handleLabel[sourceHandle],
     type: 'smoothstep',
-    style: { stroke: sourceHandle === 'error' ? '#e5a1a1' : '#a3b0c7' },
+    style: edgeStyle(sourceHandle),
   });
 }
 function outletLabel(data: NodeDefinition, handle: string) {
@@ -678,12 +683,11 @@ onUnmounted(() => {
           <Icon name="arrow" :size="18" style="transform: rotate(180deg)" />
         </button>
         <div>
-          <el-input v-model="draft.name" class="task-name-input" /><span class="editor-save-status"
-            ><span class="status-dot" :class="dirty ? 'warning' : 'good'" />{{
-              !native ? '会话草稿' : dirty ? '未保存的更改' : '已保存'
-            }}
-            · {{ nodes.length }} 个节点</span
-          >
+            <el-input v-model="draft.name" aria-label="任务名称" class="task-name-input" />
+            <span class="editor-save-status">
+                <span class="status-dot" :class="dirty ? 'warning' : 'good'" />
+                {{ !native ? '会话草稿' : dirty ? '未保存的更改' : '已保存' }} · {{ nodes.length }} 个节点
+            </span>
         </div>
       </div>
       <div class="actions">
@@ -712,7 +716,7 @@ onUnmounted(() => {
           <span class="tiny-label">拖拽添加</span>
         </div>
         <div class="node-search">
-          <el-input v-model="search" size="small" placeholder="搜索节点" clearable
+          <el-input v-model="search" aria-label="搜索节点" placeholder="搜索节点" clearable
             ><template #prefix><Icon name="search" :size="14" /></template
           ></el-input>
         </div>
@@ -730,9 +734,9 @@ onUnmounted(() => {
             @dragstart="dragStart($event, type as NodeType)"
             @click="addNode(type as NodeType)"
           >
-            <span :style="{ color: meta.color, background: `${meta.color}12` }"
+            <span :style="{ '--node-color': meta.color }"
               ><Icon :name="meta.icon" :size="16" /></span
-            >{{ meta.label }}<small>+</small>
+            >{{ meta.label }}<small aria-hidden="true">+</small>
           </button>
         </section>
         <div class="palette-help">
@@ -740,16 +744,13 @@ onUnmounted(() => {
         </div>
       </aside>
       <div class="editor-canvas" @drop="drop" @dragover.prevent>
-        <div class="canvas-caption">
-          <span class="status-dot good" /> 可视化流程 <span>·</span> 从“起点”开始执行
-        </div>
         <VueFlow
           id="task-editor"
           v-model:nodes="nodes"
           v-model:edges="edges"
           :min-zoom="0.2"
           :max-zoom="2"
-          :default-viewport="{ x: 20, y: 20, zoom: 0.9 }"
+          :default-viewport="{ x: 20, y: 20, zoom: 1 }"
           :delete-key-code="null"
           @connect="connect"
           @nodes-initialized="
@@ -774,14 +775,18 @@ onUnmounted(() => {
             }
           "
           @node-drag-start="checkpoint"
-          ><Background :gap="22" color="#d7dfe9" /><Controls /><MiniMap
+          ><Background :gap="22" color="var(--app-grid-dot)" /><Controls /><MiniMap
+            :width="128"
+            :height="84"
+            aria-label="流程缩略图"
+            mask-color="rgb(228 237 230 / 65%)"
             pannable
             zoomable
             :node-color="
               (node) =>
                 (node.data as NodeDefinition)?.type
                   ? nodeMeta[(node.data as NodeDefinition).type].color
-                  : '#64748b'
+                  : 'var(--app-muted)'
             " /><template #node-automation="{ id, data, selected }"
             ><div
               :class="[
@@ -800,7 +805,7 @@ onUnmounted(() => {
               <div class="automation-node-title">
                 <span class="node-symbol"
                   ><Icon :name="nodeMeta[data.type as NodeType].icon" :size="19" /></span
-                ><strong>{{ data.label }}</strong
+                ><strong :title="data.label">{{ data.label }}</strong
                 ><span v-if="data.breakpoint" class="breakpoint-dot" title="断点" />
               </div>
               <div class="automation-node-type">
@@ -813,7 +818,7 @@ onUnmounted(() => {
               <div v-if="data.type === 'join'" class="helper">{{ joinProgress(id) }}</div>
               <div class="node-outlets">
                 <span
-                  v-for="(handle, i) in handlesFor(data.type, data.params)"
+                  v-for="handle in handlesFor(data.type, data.params)"
                   :key="handle"
                   :class="['outlet', handle]"
                   >{{ outletLabel(data, handle)
@@ -821,15 +826,6 @@ onUnmounted(() => {
                     :id="handle"
                     type="source"
                     :position="Position.Right"
-                    :style="{
-                      top: `${67 + i * 22 + nodeStates(id).length * 20 + (data.type === 'join' && joinProgress(id) ? 20 : 0)}px`,
-                      background:
-                        handle === 'error'
-                          ? '#e8aaaa'
-                          : handle === 'false'
-                            ? '#b797d1'
-                            : nodeMeta[data.type as NodeType].color,
-                    }"
                 /></span>
               </div></div></template
         ></VueFlow>
@@ -876,9 +872,9 @@ onUnmounted(() => {
         </div>
       </aside>
     </div>
-    <div class="editor-log" :class="{ collapsed: !logOpen }">
+    <div class="editor-log">
       <div class="editor-log-heading">
-        <button @click="logOpen = !logOpen">
+        <button type="button" :aria-expanded="logOpen" @click="logOpen = !logOpen">
           <Icon name="terminal" :size="16" />调试日志
           <span class="count-badge">{{ editorLogs.length }}</span>
         </button>
@@ -941,17 +937,18 @@ onUnmounted(() => {
         </div>
       </div>
       <div v-if="logOpen" class="log-entries">
-        <div v-for="(error, i) in errors" :key="`error-${i}`" class="log-line error">
-          <span>校验</span><b>{{ error }}</b>
-        </div>
-        <div v-for="log in editorLogs" :key="log.id" :class="['log-line', log.level]">
-          <time>{{ new Date(log.at).toLocaleTimeString() }}</time
-          ><span>{{ log.level.toUpperCase() }}</span
-          ><b
-            ><span v-if="log.data?.branchName">[{{ log.data.branchName }}] </span
-            >{{ log.message }}</b
-          >
-        </div>
+          <div v-for="(error, i) in errors" :key="`error-${i}`" class="log-line error log-validation">
+              <span class="log-level">校验</span>
+              <span class="log-message">{{ error }}</span>
+          </div>
+          <div v-for="log in editorLogs" :key="log.id" :class="['log-line', log.level]">
+              <time>{{ new Date(log.at).toLocaleTimeString() }}</time>
+              <span class="log-level">{{ log.level.toUpperCase() }}</span>
+              <span class="log-message">
+                  <strong v-if="log.data?.branchName">[{{ log.data.branchName }}] </strong>
+                  {{ log.message }}
+              </span>
+          </div>
         <div v-if="!editorLogs.length && !errors.length" class="log-placeholder">
           <span
             class="status-dot muted"

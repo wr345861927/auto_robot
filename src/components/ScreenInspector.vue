@@ -778,13 +778,13 @@ function selectUi(ui: UiNode) {
   overflow-wrap: anywhere;
 }
 .match-asset-image {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 112px;
-  padding: 8px;
-  border-radius: 6px;
-  background: repeating-conic-gradient(#eef1f6 0% 25%, #fff 0% 50%) 0 0 / 16px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100px;
+    padding: 8px;
+    border-radius: 6px;
+    background: repeating-conic-gradient(var(--app-canvas) 0% 25%, #fff 0% 50%) 0 0 / 12px 12px;
 }
 .match-asset-image img {
   max-width: 100%;

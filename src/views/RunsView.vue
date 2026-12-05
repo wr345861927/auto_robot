@@ -112,13 +112,9 @@ const logBranches = computed(() => [
 ]);
 </script>
 <template>
-  <div class="page-heading">
-    <div>
-      <div class="eyebrow">EXECUTION HISTORY</div>
-      <h1>运行记录</h1>
-      <p>每一次执行都可追溯，从节点日志定位问题。</p>
-    </div>
-    <div>
+  <header class="page-heading">
+    <h1>运行记录</h1>
+    <div class="actions">
       <el-button
         type="danger"
         plain
@@ -132,9 +128,9 @@ const logBranches = computed(() => [
         ><Icon name="refresh" :size="16" />刷新记录</el-button
       >
     </div>
-  </div>
+  </header>
   <div class="library-toolbar">
-    <div class="filter-tabs">
+    <div class="filter-tabs" role="group" aria-label="运行状态">
       <button
         v-for="item in [
           { id: 'all', name: '全部记录' },
@@ -145,7 +141,9 @@ const logBranches = computed(() => [
           { id: 'failed', name: '失败' },
         ]"
         :key="item.id"
+        type="button"
         :class="{ active: filter === item.id }"
+        :aria-pressed="filter === item.id"
         @click="filter = item.id"
       >
         {{ item.name }}
@@ -159,30 +157,30 @@ const logBranches = computed(() => [
       empty-text="暂无运行记录。运行一个任务后，记录会出现在这里。"
       @row-click="detail"
       class="runs-table"
-      ><el-table-column label="任务名称" min-width="190"
+      ><el-table-column label="任务名称" min-width="160"
         ><template #default="{ row }"
           ><div class="table-task">
             <span class="mini-task-icon"><Icon name="branch" :size="16" /></span
-            ><strong>{{ row.taskName }}</strong>
+            ><strong :title="row.taskName">{{ row.taskName }}</strong>
           </div></template
         ></el-table-column
-      ><el-table-column label="设备" min-width="150"
+      ><el-table-column label="设备" min-width="130" show-overflow-tooltip
         ><template #default="{ row }">{{
           app.deviceName(row.deviceSerial)
         }}</template></el-table-column
-      ><el-table-column label="状态" width="110"
+      ><el-table-column label="状态" width="90"
         ><template #default="{ row }"
           ><span class="run-status" :class="row.status">{{
             statusNames[row.status] || row.status
           }}</span></template
         ></el-table-column
-      ><el-table-column label="开始时间" width="180"
+      ><el-table-column label="开始时间" width="164"
         ><template #default="{ row }">{{ dateText(row.startedAt) }}</template></el-table-column
-      ><el-table-column label="执行步数" prop="steps" width="100" /><el-table-column
+      ><el-table-column label="执行步数" prop="steps" width="84" /><el-table-column
         label="操作"
-        width="230"
+        width="186"
         ><template #default="{ row }"
-          ><div @click.stop>
+          ><div class="run-row-actions" @click.stop>
             <el-button
               v-if="activeStatus(row.status)"
               link

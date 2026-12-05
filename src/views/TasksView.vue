@@ -16,10 +16,16 @@ import {
 } from '../calibration';
 const calibrationTask = ref<TaskDefinition | null>(null);
 const sharingChecklist = ref(false);
-const app = useAppStore(),
-  category = ref('all'),
-  search = ref(''),
-  tab = ref('tasks');
+const categories = {
+    all: { label: '全部' },
+    game: { label: '游戏模板', icon: 'bolt' },
+    general: { label: '通用任务', icon: 'branch' },
+    subflow: { label: '子流程', icon: 'layers' },
+};
+const app = useAppStore();
+const category = ref<keyof typeof categories>('all');
+const search = ref('');
+const tab = ref('tasks');
 const checks = computed(
   () => new Map(app.tasks.map((task) => [task.id, calibrationIssues(task, app.tasks, app.assets)])),
 );
@@ -114,122 +120,150 @@ async function exportBundle(task: TaskDefinition) {
 }
 </script>
 <template>
-  <div class="page-heading">
-    <div>
-      <div class="eyebrow">AUTOMATION LIBRARY</div>
-      <h1>任务库</h1>
-      <p>从可复用的流程开始，把每一次重复变成自动化。</p>
+    <div class="task-library">
+        <header class="page-heading">
+            <h1>任务库</h1>
+            <div class="actions">
+                <el-button @click="importBundle">
+                    <Icon name="upload" :size="16" />导入任务包
+                </el-button>
+                <el-button type="primary" @click="create">
+                    <Icon name="plus" :size="16" />创建任务
+                </el-button>
+            </div>
+        </header>
+
+        <el-tabs v-model="tab" class="task-library-tabs">
+            <el-tab-pane label="全部任务" name="tasks" />
+            <el-tab-pane label="定时计划" name="schedules" />
+        </el-tabs>
+
+        <template v-if="tab === 'tasks'">
+            <section class="panel task-list-panel" aria-label="全部任务">
+                <div class="library-toolbar task-library-toolbar">
+                    <div class="filter-tabs" role="group" aria-label="任务分类">
+                        <button
+                            v-for="(item, id) in categories"
+                            :key="id"
+                            type="button"
+                            :class="{ active: category === id }"
+                            :aria-pressed="category === id"
+                            @click="category = id"
+                        >
+                            {{ item.label }}
+                        </button>
+                    </div>
+                    <el-input
+                        v-model="search"
+                        aria-label="搜索任务"
+                        placeholder="搜索任务…"
+                        clearable
+                        class="search-input"
+                    >
+                        <template #prefix><Icon name="search" :size="16" /></template>
+                    </el-input>
+                </div>
+
+                <table v-if="filtered.length" class="library-table task-list" aria-label="任务列表">
+                    <colgroup>
+                        <col />
+                        <col class="task-list-category" />
+                        <col class="task-list-nodes" />
+                        <col class="task-list-date" />
+                        <col class="task-list-controls" />
+                    </colgroup>
+                    <thead>
+                        <tr>
+                            <th scope="col">任务</th>
+                            <th scope="col">类型</th>
+                            <th scope="col">节点数</th>
+                            <th scope="col">更新日期</th>
+                            <th scope="col">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="task in filtered" :key="task.id">
+                            <th scope="row">
+                                <div class="task-identity">
+                                    <span class="task-icon" :class="task.category">
+                                        <Icon
+                                            :name="categories[task.category]?.icon || 'branch'"
+                                            :size="20"
+                                        />
+                                    </span>
+                                    <div class="task-summary">
+                                        <strong :title="task.name">{{ task.name }}</strong>
+                                        <p v-if="task.description" :title="task.description">
+                                            {{ task.description }}
+                                        </p>
+                                    </div>
+                                </div>
+                            </th>
+                            <td>{{ categories[task.category]?.label || '未分类' }}</td>
+                            <td class="task-number">{{ task.nodes.length }}</td>
+                            <td class="task-number">
+                                {{ dateText(task.updatedAt).split(' ')[0] }}
+                                <button
+                                    v-if="checks.get(task.id)?.length"
+                                    type="button"
+                                    class="task-calibration"
+                                    @click="openChecklist(task)"
+                                >
+                                    待校准 · 查看清单
+                                </button>
+                            </td>
+                            <td>
+                                <div class="task-row-actions">
+                                    <el-button @click="app.editTask(task)">编辑流程</el-button>
+                                    <RunLauncher :task="task" />
+                                    <el-dropdown
+                                        trigger="click"
+                                        @command="
+                                            (cmd: string) =>
+                                                cmd === 'copy'
+                                                    ? duplicate(task)
+                                                    : cmd === 'export'
+                                                        ? exportBundle(task)
+                                                        : remove(task)
+                                        "
+                                    >
+                                        <button
+                                            type="button"
+                                            class="icon-button task-menu-button"
+                                            :aria-label="`${task.name}的更多操作`"
+                                        >
+                                            ···
+                                        </button>
+                                        <template #dropdown>
+                                            <el-dropdown-menu>
+                                                <el-dropdown-item command="copy">复制任务</el-dropdown-item>
+                                                <el-dropdown-item command="export">导出任务包</el-dropdown-item>
+                                                <el-dropdown-item command="delete" divided>删除任务</el-dropdown-item>
+                                            </el-dropdown-menu>
+                                        </template>
+                                    </el-dropdown>
+                                </div>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <div v-else class="library-empty" role="status">
+                    <Icon :name="app.tasks.length ? 'search' : 'folder'" :size="24" />
+                    <div>
+                        <strong>{{ app.tasks.length ? '没有找到匹配任务' : '还没有任务' }}</strong>
+                        <p>{{ app.tasks.length ? '尝试其他关键词或分类。' : '可创建任务或导入任务包。' }}</p>
+                    </div>
+                </div>
+            </section>
+
+            <p class="task-package-note">
+                <Icon name="info" :size="16" />
+                <span>任务包包含完整流程、引用素材及制作方确认的定位、素材基准和取屏策略。接收设备沿用这些配置，无需重复取点或校准。</span>
+            </p>
+        </template>
+        <SchedulesPanel v-else />
     </div>
-    <div class="actions">
-      <el-button @click="importBundle"><Icon name="upload" :size="16" />导入任务包</el-button
-      ><el-button type="primary" @click="create"><Icon name="plus" :size="17" />创建任务</el-button>
-    </div>
-  </div>
-  <el-tabs v-model="tab" class="page-tabs"
-    ><el-tab-pane label="全部任务" name="tasks" /><el-tab-pane
-      label="定时计划"
-      name="schedules" /></el-tabs
-  ><template v-if="tab === 'tasks'"
-    ><div class="library-toolbar">
-      <div class="filter-tabs">
-        <button
-          v-for="item in [
-            { id: 'all', label: '全部' },
-            { id: 'game', label: '游戏模板' },
-            { id: 'general', label: '通用任务' },
-            { id: 'subflow', label: '子流程' },
-          ]"
-          :key="item.id"
-          :class="{ active: category === item.id }"
-          @click="category = item.id"
-        >
-          {{ item.label }}
-        </button>
-      </div>
-      <el-input v-model="search" placeholder="搜索任务…" clearable class="search-input"
-        ><template #prefix><Icon name="search" :size="16" /></template
-      ></el-input>
-    </div>
-    <div class="task-grid">
-      <article v-for="task in filtered" :key="task.id" class="task-card">
-        <div class="task-card-head">
-          <div class="task-icon" :class="task.category">
-            <Icon
-              :name="
-                task.category === 'game'
-                  ? 'bolt'
-                  : task.category === 'subflow'
-                    ? 'layers'
-                    : 'branch'
-              "
-              :size="24"
-            />
-          </div>
-          <span class="category-tag">{{
-            { game: '游戏模板', general: '通用任务', subflow: '子流程' }[task.category]
-          }}</span
-          ><el-dropdown
-            trigger="click"
-            @command="
-              (cmd: string) =>
-                cmd === 'copy'
-                  ? duplicate(task)
-                  : cmd === 'export'
-                    ? exportBundle(task)
-                    : remove(task)
-            "
-            ><button class="icon-button" aria-label="更多任务操作">···</button
-            ><template #dropdown
-              ><el-dropdown-menu
-                ><el-dropdown-item command="copy">复制任务</el-dropdown-item
-                ><el-dropdown-item command="export">导出任务包</el-dropdown-item
-                ><el-dropdown-item command="delete" divided
-                  >删除任务</el-dropdown-item
-                ></el-dropdown-menu
-              ></template
-            ></el-dropdown
-          >
-        </div>
-        <h3>{{ task.name }}</h3>
-        <p class="task-description">
-          {{ task.description || '自定义自动化工作流，按你的需求自由编排。' }}
-        </p>
-        <div class="task-meta">
-          <span><Icon name="branch" :size="13" />{{ task.nodes.length }} 个节点</span
-          ><button
-            v-if="checks.get(task.id)?.length"
-            class="calibration-warning calibration-button"
-            @click="openChecklist(task)"
-          >
-            待校准 · 查看清单</button
-          ><span v-else>{{ dateText(task.updatedAt).split(' ')[0] }}</span>
-        </div>
-        <div class="task-card-footer">
-          <el-button @click="app.editTask(task)"
-            >编辑流程 <Icon name="arrow" :size="14" /></el-button
-          ><RunLauncher :task="task" />
-        </div>
-      </article>
-      <button class="create-task-card" @click="create">
-        <span><Icon name="plus" :size="26" /></span><strong>创建自定义任务</strong>
-        <p>连接节点，构建你的自动化流程</p>
-      </button>
-    </div>
-    <div v-if="!filtered.length && app.tasks.length" class="empty-state">
-      <Icon name="search" :size="35" />
-      <h3>没有找到匹配任务</h3>
-      <p>尝试其他关键词或分类。</p>
-    </div>
-    <div class="hint-panel">
-      <Icon name="info" />
-      <div>
-        <b>任务包包含完整流程和引用素材</b>
-        <p>
-          新版任务包包含制作方确认的定位、素材基准和取屏策略。接收设备沿用配置，无需重复取点或校准。
-        </p>
-      </div>
-    </div></template
-  ><SchedulesPanel v-else />
   <el-dialog
     :model-value="!!calibrationTask"
     :title="`${calibrationTask?.name || ''} · ${sharingChecklist ? '分享准备清单' : '校准清单'}`"

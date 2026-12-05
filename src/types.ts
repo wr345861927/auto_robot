@@ -258,7 +258,7 @@ export const nodeMeta: Record<
   screenshot: {
     label: '获取屏幕',
     group: '感知',
-    color: '#4264eb',
+    color: 'var(--app-info)',
     icon: 'screen',
     description: '保存当前设备截图',
     defaults: { output: 'screen' },
@@ -266,7 +266,7 @@ export const nodeMeta: Record<
   match: {
     label: '图片匹配',
     group: '感知',
-    color: '#4264eb',
+    color: 'var(--app-info)',
     icon: 'image',
     description: '等待一个或多个模板出现',
     defaults: {
@@ -281,7 +281,7 @@ export const nodeMeta: Record<
   ocr: {
     label: '文字识别',
     group: '感知',
-    color: '#4264eb',
+    color: 'var(--app-info)',
     icon: 'scan',
     description: '读取中英文、数字与百分比',
     defaults: { output: 'ocr', numeric: true, minConfidence: 0.6, defaultValue: '' },
@@ -289,7 +289,7 @@ export const nodeMeta: Record<
   locate: {
     label: '控件定位',
     group: '感知',
-    color: '#4264eb',
+    color: 'var(--app-info)',
     icon: 'target',
     description: '通过 Android 控件树定位',
     defaults: { field: 'text', value: '', contains: false, output: 'target' },
@@ -297,7 +297,7 @@ export const nodeMeta: Record<
   click: {
     label: '点击',
     group: '动作',
-    color: '#0f9d8b',
+    color: 'var(--app-accent)',
     icon: 'pointer',
     description: '点击识别目标或屏幕坐标',
     defaults: {
@@ -311,7 +311,7 @@ export const nodeMeta: Record<
   longPress: {
     label: '长按',
     group: '动作',
-    color: '#0f9d8b',
+    color: 'var(--app-accent)',
     icon: 'pointer',
     description: '按住目标一定时间',
     defaults: {
@@ -325,7 +325,7 @@ export const nodeMeta: Record<
   swipe: {
     label: '滑动',
     group: '动作',
-    color: '#0f9d8b',
+    color: 'var(--app-accent)',
     icon: 'move',
     description: '从起点滑动到终点',
     defaults: { x1: 0, y1: 0, x2: 0, y2: 0, durationMs: 400, delayMinMs: null, delayMaxMs: null },
@@ -333,7 +333,7 @@ export const nodeMeta: Record<
   key: {
     label: '系统按键',
     group: '动作',
-    color: '#0f9d8b',
+    color: 'var(--app-accent)',
     icon: 'keyboard',
     description: '返回、主页及其他系统按键',
     defaults: { code: 'BACK' },
@@ -341,7 +341,7 @@ export const nodeMeta: Record<
   text: {
     label: '文本输入',
     group: '动作',
-    color: '#0f9d8b',
+    color: 'var(--app-accent)',
     icon: 'keyboard',
     description: '输入 ADB 支持的基础字符',
     defaults: { text: '' },
@@ -349,7 +349,7 @@ export const nodeMeta: Record<
   launch: {
     label: '启动应用',
     group: '动作',
-    color: '#0f9d8b',
+    color: 'var(--app-accent)',
     icon: 'play',
     description: '打开指定 Android 应用包',
     defaults: { packageName: '' },
@@ -357,7 +357,7 @@ export const nodeMeta: Record<
   wait: {
     label: '等待',
     group: '逻辑',
-    color: '#9965d7',
+    color: 'var(--app-branch)',
     icon: 'clock',
     description: '等待指定毫秒数',
     defaults: { durationMs: 1000 },
@@ -365,7 +365,7 @@ export const nodeMeta: Record<
   setVariable: {
     label: '变量计算',
     group: '逻辑',
-    color: '#9965d7',
+    color: 'var(--app-branch)',
     icon: 'code',
     description: '计算表达式并保存变量',
     defaults: { name: 'value', expression: '0' },
@@ -373,7 +373,7 @@ export const nodeMeta: Record<
   condition: {
     label: '条件分支',
     group: '逻辑',
-    color: '#9965d7',
+    color: 'var(--app-branch)',
     icon: 'branch',
     description: '根据比较结果选择出口',
     defaults: { expression: 'true' },
@@ -381,7 +381,7 @@ export const nodeMeta: Record<
   loop: {
     label: '循环',
     group: '逻辑',
-    color: '#9965d7',
+    color: 'var(--app-branch)',
     icon: 'repeat',
     description: '按次数或时长执行子流程',
     defaults: { taskId: '', count: 1, durationSecs: 0 },
@@ -389,7 +389,7 @@ export const nodeMeta: Record<
   subflow: {
     label: '子流程',
     group: '逻辑',
-    color: '#9965d7',
+    color: 'var(--app-branch)',
     icon: 'layers',
     description: '复用另一个任务',
     defaults: { taskId: '' },
@@ -397,7 +397,7 @@ export const nodeMeta: Record<
   parallel: {
     label: '并行开始',
     group: '逻辑',
-    color: '#b57528',
+    color: 'var(--app-warn)',
     icon: 'branch',
     description: '同时推进 2–4 条分支，全部完成后在配对节点汇合',
     defaults: { branches: [], joinId: '', output: 'parallelResult' },
@@ -405,7 +405,7 @@ export const nodeMeta: Record<
   join: {
     label: '并行汇合',
     group: '逻辑',
-    color: '#b57528',
+    color: 'var(--app-warn)',
     icon: 'layers',
     description: '等待所有分支完成，下游只执行一次；由并行开始自动创建',
     defaults: { parallelId: '' },
@@ -413,7 +413,7 @@ export const nodeMeta: Record<
   end: {
     label: '结束',
     group: '逻辑',
-    color: '#64748b',
+    color: 'var(--app-muted)',
     icon: 'stop',
     description: '完成当前流程',
     defaults: { message: '任务完成' },

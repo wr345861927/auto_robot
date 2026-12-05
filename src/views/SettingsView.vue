@@ -59,16 +59,12 @@ async function saveProfile(serial: string) {
 }
 </script>
 <template>
-  <div class="page-heading">
-    <div>
-      <div class="eyebrow">PREFERENCES</div>
-      <h1>设置</h1>
-      <p>配置本机运行环境与数据保留方式。</p>
-    </div>
+  <header class="page-heading">
+    <h1>设置</h1>
     <el-button type="primary" :loading="busy" @click="save"
       ><Icon name="save" :size="16" />保存设置</el-button
     >
-  </div>
+  </header>
   <div class="settings-layout">
     <div class="settings-main">
       <section class="panel settings-section">

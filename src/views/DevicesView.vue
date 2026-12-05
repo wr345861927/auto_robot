@@ -86,26 +86,21 @@ async function control(runId: string, action: string) {
 }
 </script>
 <template>
-  <div class="page-heading">
-    <div>
-      <div class="eyebrow">DEVICE WORKSPACE</div>
-      <h1>设备工作台</h1>
-      <p>连接你的 Android 设备，让重复操作自动完成。</p>
-    </div>
+  <header class="page-heading">
+    <h1>设备工作台</h1>
     <div class="actions">
       <el-button @click="app.refreshDevices"><Icon name="refresh" :size="16" />刷新设备</el-button
       ><el-button type="primary" @click="connecting = true"
         ><Icon name="plus" :size="17" />连接设备</el-button
       >
     </div>
-  </div>
+  </header>
   <div class="stats-grid">
     <div class="stat-card">
       <div class="stat-icon blue"><Icon name="phone" /></div>
       <div>
         <span>在线设备</span><strong>{{ app.connected.length }}<small>台</small></strong>
       </div>
-      <span class="stat-foot">USB / 无线 / 模拟器</span>
     </div>
     <div class="stat-card">
       <div class="stat-icon green"><Icon name="play" /></div>
@@ -116,7 +111,6 @@ async function control(runId: string, action: string) {
           }}<small>个任务</small></strong
         >
       </div>
-      <span class="stat-foot">多设备独立执行</span>
     </div>
     <div class="stat-card">
       <div class="stat-icon purple"><Icon name="grid" /></div>
@@ -250,16 +244,6 @@ async function control(runId: string, action: string) {
         </div>
       </div>
     </section>
-  </div>
-  <div class="getting-started">
-    <div class="getting-icon"><Icon name="bolt" :size="25" /></div>
-    <div>
-      <h3>从一个小任务开始</h3>
-      <p>连接设备 → 截取并校准素材 → 编排流程 → 运行与调试</p>
-    </div>
-    <el-button text @click="app.page = 'tasks'"
-      >浏览任务模板 <Icon name="arrow" :size="16"
-    /></el-button>
   </div>
   <el-dialog v-model="connecting" title="连接 Android 设备" width="500"
     ><el-tabs v-model="connectionTab"
