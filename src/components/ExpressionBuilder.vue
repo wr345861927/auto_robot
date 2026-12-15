@@ -62,10 +62,7 @@ function insert(value: string) {
             ><el-radio-button value="||">或者 OR</el-radio-button></el-radio-group
           ><el-button size="small" :disabled="!left" @click="add">添加条件</el-button>
         </div>
-        <p class="helper">
-          存在性可比较 match.found == true；文字使用双引号，例如 ocr.text ==
-          "完成"。数字无法解析时为 null。
-        </p></el-collapse-item
+        <p class="helper">文字加双引号，数字解析失败为 null</p></el-collapse-item
       ></el-collapse
     >
   </div>

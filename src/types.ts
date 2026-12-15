@@ -418,7 +418,7 @@ export const nodeMeta: Record<
     group: '逻辑',
     color: 'var(--app-warn)',
     icon: 'branch',
-    description: '同时推进 2–4 条分支，全部完成后在配对节点汇合',
+    description: '并行执行 2–4 条分支',
     defaults: { branches: [], joinId: '', output: 'parallelResult' },
   },
   join: {
@@ -426,7 +426,7 @@ export const nodeMeta: Record<
     group: '逻辑',
     color: 'var(--app-warn)',
     icon: 'layers',
-    description: '等待所有分支完成，下游只执行一次；由并行开始自动创建',
+    description: '等待所有分支完成后继续',
     defaults: { parallelId: '' },
   },
   end: {

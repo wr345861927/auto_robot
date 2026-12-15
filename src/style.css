@@ -1951,8 +1951,22 @@ kbd {
     font-size: 15px;
     flex: 1;
 }
-.node-properties > .helper {
+.node-properties .helper {
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.node-properties p.helper {
+    margin: 4px 0 8px;
+}
+.node-properties > p.helper {
     margin: 5px 0 12px;
+}
+.node-properties .el-form-item__content > p.helper {
+    width: 100%;
+    margin: 4px 0 0;
 }
 .node-properties .el-form-item__label {
     margin-bottom: 4px;

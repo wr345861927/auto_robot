@@ -105,10 +105,7 @@ async function recordAnchor() {
       <el-option value="anchor" label="跟随图片锚点" />
     </el-select>
   </el-form-item>
-  <p class="helper">
-    在制作设备框选区域或取点，再选择它随屏幕变化的位置。此设置用于识别区域、固定点击和滑动；识别目标点击直接使用当前定位结果。
-  </p>
-  <p v-if="!mode" class="helper">分享前需由制作方明确选择定位方式，并保存任务。</p>
+  <p v-if="!mode" class="helper">分享前请选择定位方式</p>
   <template v-if="mode === 'layout'">
     <el-form-item label="尺寸缩放依据">
       <el-select v-model="params.adaptation.scaleBy" style="width: 100%">
@@ -132,11 +129,7 @@ async function recordAnchor() {
         </el-select>
       </el-form-item>
     </div>
-    <p class="helper">
-      竖屏通常随宽度缩放，横屏通常随高度缩放；当前建议随{{
-        suggestedScale === 'width' ? '宽度' : '高度'
-      }}缩放。请按目标界面选择对齐位置并保存，接收设备沿用此规则。
-    </p>
+    <p class="helper">建议按{{ suggestedScale === 'width' ? '宽度' : '高度' }}缩放</p>
   </template>
   <template v-if="mode === 'anchor'">
     <el-form-item label="当前页面的稳定图片锚点">
@@ -159,11 +152,8 @@ async function recordAnchor() {
       >在当前设备定位并记录锚点</el-button
     >
     <p class="helper" v-if="params.adaptation.referenceRect">
-      已记录 {{ params.adaptation.referenceWidth }} ×
-      {{ params.adaptation.referenceHeight }} 上的锚点。锚点与目标区域需在同一页面，保持相对位置。
+      已记录锚点（{{ params.adaptation.referenceWidth }} × {{ params.adaptation.referenceHeight }}）
     </p>
-    <p class="helper" v-else>
-      在制作设备打开对应页面后记录一次。锚点找不到或出现多个相似目标时，任务不会继续该动作。
-    </p>
+    <p class="helper" v-else>请在制作设备的目标页面记录锚点</p>
   </template>
 </template>
