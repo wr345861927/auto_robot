@@ -24,4 +24,8 @@ Each request uses `{ "protocolVersion": 1, "requestId": "unique-id", "operation"
 
 ## Validation
 
-Run `vision/smoke.py` with the project Python to exercise the frozen executable using generated Chinese/English/number images and an existing repository template. These are explicit smoke checks, not unit tests or proof of game-screen accuracy. Final acceptance still requires the installed application on a clean Windows x64 machine, offline startup, and calibrated screenshots from actual devices.
+Run `vision/smoke.py` with the project Python to exercise the frozen executable. It generates a template and a sample image with Chinese text, English text and numbers. Use `--template` to supply your own local image.
+
+The default output directory `vision/smoke-output/` is excluded from Git and source ZIPs. Reports can contain local paths, and the test scene contains a copy of the selected template. Review any custom output directory before sharing it.
+
+Final acceptance still requires the installed application on a clean Windows x64 machine, offline startup, and calibrated screenshots from actual devices.

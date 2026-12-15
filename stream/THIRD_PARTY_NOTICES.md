@@ -18,3 +18,7 @@ PyAV and Pillow license metadata is bundled alongside their modules. The stream 
 is an independent process. Its Python source and build specification are in `stream/`;
 rebuild with `scripts/build-stream.ps1`. FFmpeg is dynamically loaded from the helper's
 support directory and can be replaced with an ABI-compatible build.
+
+Verification also uses NumPy 2.2.6 (BSD-3-Clause), opencv-python 4.12.0.88
+(MIT wrapper, Apache-2.0 OpenCV) and psutil 7.1.3 (BSD-3-Clause). Package
+metadata and license texts are bundled with the stream worker.

@@ -24,6 +24,7 @@ pub struct Core {
     pub source: PathBuf,
     pub vision: Vision,
     pub streams: crate::stream::Streams,
+    pub verification: crate::verification::Manager,
     pub frames: Mutex<HashMap<String, Value>>,
     pub controls: Mutex<HashMap<String, Arc<crate::runtime::Control>>>,
     pub queues: Mutex<HashMap<String, VecDeque<crate::runtime::Job>>>,
@@ -43,6 +44,7 @@ impl Core {
             .unwrap()
             .to_path_buf();
         let core = Arc::new(Self {
+            verification: crate::verification::Manager::new(&data),
             store: Store::open(&data.join("auto-robot.sqlite3"))?,
             vision: Vision::new(resource.clone(), source.clone()),
             streams: crate::stream::Streams::new(resource.clone(), source.clone()),
@@ -722,6 +724,9 @@ impl Core {
     /// Reject manual input while a task owns the device and fence a paused run's
     /// cached screenshot. Callers must already hold the device I/O lock.
     fn ensure_manual_allowed(&self, serial: &str) -> Result<()> {
+        if self.verification.device.lock().map_err(|e| e.to_string())?.as_deref() == Some(serial) {
+            return Err("该设备正在验证素材，请直接在手机上操作".into());
+        }
         for run in self.store.list("run")? {
             if s(&run, "deviceSerial") != serial {
                 continue;
@@ -783,6 +788,7 @@ impl Core {
     pub fn shutdown(&self) {
         self.exiting.store(true, Ordering::SeqCst);
         self.stop_all();
+        self.verification.shutdown();
         self.vision.shutdown();
         self.streams.shutdown();
     }

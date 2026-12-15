@@ -375,14 +375,20 @@ impl Streams {
         slots.remove(&serial);
         result
     }
-    fn spawn(&self, serial: &str, adb: &Path, fps: u64) -> Result<Worker> {
+    pub(crate) fn command(
+        &self,
+        serial: &str,
+        adb: &Path,
+        fps: u64,
+        requires_video: bool,
+    ) -> Result<Command> {
         let packaged = self.resource.join("stream/scrcpy-server-v3.3.4");
         let server = if packaged.is_file() || !cfg!(debug_assertions) {
             packaged
         } else {
             self.source.join("resources/stream/scrcpy-server-v3.3.4")
         };
-        if !server.is_file() {
+        if requires_video && !server.is_file() {
             return Err("视频流组件缺失，请重新安装或运行 build-stream.ps1".into());
         }
         let mut command = if let Some(python) = std::env::var_os("AUTO_ROBOT_STREAM_PYTHON") {
@@ -419,7 +425,11 @@ impl Streams {
             json!({"program":command.get_program().to_string_lossy(),"args":command.get_args().map(|v|v.to_string_lossy().into_owned()).collect::<Vec<_>>()}),
         );
         util::hide(&mut command);
-        let mut child = command
+        Ok(command)
+    }
+    fn spawn(&self, serial: &str, adb: &Path, fps: u64) -> Result<Worker> {
+        let mut child = self
+            .command(serial, adb, fps, true)?
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

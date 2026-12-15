@@ -4,15 +4,17 @@ import zipfile
 
 root = Path(__file__).resolve().parent.parent
 output = root / "artifacts" / "Auto Robot_0.1.0_source.zip"
-roots = ["src", "src-tauri", "scripts", "docs", "vision", "resources/licenses"]
-excluded = {"target", "binaries", "gen", "build", "dist", "__pycache__", ".venv"}
+roots = ["src", "src-tauri", "scripts", "docs", "vision", "stream", "resources/licenses"]
+excluded = {"target", "binaries", "gen", "build", "dist", "smoke-output", "__pycache__", ".venv"}
 files = {file for file in root.iterdir() if file.is_file() and file.suffix != ".log"}
 for folder in roots:
     for file in (root / folder).rglob("*"):
         if file.is_file() and not excluded.intersection(file.relative_to(root / folder).parts):
             files.add(file)
 for folder in ["resources/adb", "resources/prerequisites"]:
-    files.update(file for file in (root / folder).iterdir() if file.is_file() and file.suffix in {".json", ".txt", ".properties"})
+    for file in (root / folder).glob("*"):
+        if file.is_file() and file.suffix in {".json", ".txt", ".properties"}:
+            files.add(file)
 manifest = root / "resources/vision/models/manifest.json"
 if manifest.exists():
     files.add(manifest)

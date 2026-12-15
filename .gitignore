@@ -11,6 +11,7 @@ resources/stream/
 vision/.venv/
 vision/build/
 vision/dist/
+vision/smoke-output/
 vision/__pycache__/
 *.pyc
 artifacts/

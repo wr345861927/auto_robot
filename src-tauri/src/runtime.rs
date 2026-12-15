@@ -292,6 +292,11 @@ pub fn start(core: &Arc<Core>, task_id: &str, serial: &str, step: bool) -> Resul
             }
         }
     }
+    // Hold the same gate as verification until the job owns the device.
+    let verification = core.verification.device.lock().map_err(|e| e.to_string())?;
+    if verification.as_deref() == Some(serial) {
+        return Err("该设备正在验证素材，请结束验证后再运行任务".into());
+    }
     let id = util::id();
     let directory = core.data.join("runs").join(&id);
     util::mkdir(&directory.join("assets"))?;

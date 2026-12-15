@@ -1,0 +1,397 @@
+//! Each pass owns its evidence, frozen asset versions and a read-only video worker.
+//! Only a completed pass can be used as input to a calibration transaction.
+use crate::{
+    core::Core,
+    util::{self, arr, b, n, s, Result},
+    validation,
+};
+use base64::Engine;
+use rusqlite::OptionalExtension;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    io::{BufRead, BufReader, Write},
+    path::{Path, PathBuf},
+    process::{ChildStdin, Stdio},
+    sync::{atomic::Ordering, Arc, Mutex},
+    thread,
+    time::{Duration, Instant},
+};
+
+struct Snapshot {
+    document: Value,
+    digest: Option<String>,
+}
+
+struct Pass {
+    folder: PathBuf,
+    assets: HashMap<String, Snapshot>,
+    status: Mutex<Value>,
+    input: Mutex<Option<ChildStdin>>,
+    polled: Mutex<Instant>,
+}
+
+impl Drop for Pass {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.folder);
+    }
+}
+
+impl Pass {
+    fn send(&self, action: &str) -> Result<()> {
+        let mut input = self.input.lock().map_err(|e| e.to_string())?;
+        if let Some(pipe) = input.as_mut() {
+            writeln!(pipe, "{action}").map_err(|e| e.to_string())?;
+        }
+        if action == "cancel" {
+            input.take();
+        }
+        Ok(())
+    }
+
+    fn observe(&self, event: Value) {
+        let Ok(mut state) = self.status.lock() else {
+            return;
+        };
+        let asset = s(&event, "assetId");
+        if self.assets.contains_key(asset) {
+            state["results"][asset] = event["result"].clone();
+        } else if let Some(object) = event.as_object() {
+            for (key, value) in object {
+                if key != "results" {
+                    state[key] = value.clone();
+                }
+            }
+        }
+    }
+}
+
+pub struct Manager {
+    pub device: Arc<Mutex<Option<String>>>,
+    passes: Mutex<HashMap<String, Arc<Pass>>>,
+    root: PathBuf,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Selection {
+    pass_id: String,
+    asset_id: String,
+    reviewed: bool,
+}
+
+fn fingerprint(asset: &Value) -> Option<String> {
+    let path = Path::new(s(asset, "path"));
+    if fs::metadata(path).ok()?.len() > 64 * 1024 * 1024 {
+        return None;
+    }
+    let bytes = fs::read(path).ok()?;
+    Some(format!("{:x}", Sha256::digest(bytes)))
+}
+
+fn black_bar_assets(tasks: &HashMap<String, Value>, scope: Option<&str>) -> HashSet<String> {
+    let mut ids = HashSet::new();
+    for (id, task) in tasks {
+        if scope.is_some_and(|target| target != id) || s(task, "viewportMode") != "blackBars" {
+            continue;
+        }
+        let closure = validation::closure(id, tasks).unwrap_or_else(|_| vec![id.clone()]);
+        for child in closure {
+            for node in arr(&tasks[&child], "nodes") {
+                ids.extend(validation::asset_ids(&node["params"]));
+            }
+        }
+    }
+    ids
+}
+
+impl Manager {
+    pub fn new(data: &Path) -> Self {
+        let root = data.join("verification");
+        // Recover abandoned sessions only inside our UUID-named workspace.
+        if let Ok(entries) = fs::read_dir(&root) {
+            for entry in entries.flatten() {
+                if uuid::Uuid::parse_str(&entry.file_name().to_string_lossy()).is_ok()
+                    && entry.file_type().is_ok_and(|kind| kind.is_dir())
+                {
+                    let _ = fs::remove_dir_all(entry.path());
+                }
+            }
+        }
+        Self {
+            device: Arc::new(Mutex::new(None)),
+            passes: Mutex::new(HashMap::new()),
+            root,
+        }
+    }
+
+    fn get(&self, id: &str) -> Result<Arc<Pass>> {
+        self.passes
+            .lock()
+            .map_err(|e| e.to_string())?
+            .get(id)
+            .cloned()
+            .ok_or_else(|| "本轮验证已结束，请重新验证".into())
+    }
+
+    pub fn start(
+        &self,
+        core: &Core,
+        serial: String,
+        ids: Vec<String>,
+        single: bool,
+        task_id: Option<String>,
+    ) -> Result<String> {
+        if serial.trim().is_empty()
+            || serial.starts_with('-')
+            || core.exiting.load(Ordering::SeqCst)
+        {
+            return Err("请选择在线设备".into());
+        }
+        let (tasks, assets) = validation::maps(core)?;
+        let black = black_bar_assets(&tasks, task_id.as_deref());
+        let mut snapshots = HashMap::new();
+        let mut manifest = vec![];
+        for id in ids {
+            if snapshots.contains_key(&id) {
+                continue;
+            }
+            let asset = assets.get(&id).ok_or("素材已移除，请刷新素材库")?;
+            if b(asset, "calibrated") {
+                return Err(format!("「{}」已校准，请刷新素材库", s(asset, "name")));
+            }
+            let digest = fingerprint(asset);
+            manifest.push(json!({
+                "id": id, "path": asset["path"], "digest": digest,
+                "referenceWidth": asset["referenceWidth"], "referenceHeight": asset["referenceHeight"],
+                "referenceViewport": asset["referenceViewport"],
+                "blackBars": black.contains(&id) || asset["referenceViewport"].is_object()
+            }));
+            snapshots.insert(
+                id,
+                Snapshot {
+                    document: asset.clone(),
+                    digest,
+                },
+            );
+        }
+        if snapshots.is_empty() {
+            return Err("范围内没有待校准素材".into());
+        }
+        let mut command = core
+            .streams
+            .command(&serial, &core.adb().path, 10, !single)?;
+        let io = core.io_lock(&serial)?;
+        let _guard = io.lock().map_err(|e| e.to_string())?;
+        let mut owner = self.device.lock().map_err(|e| e.to_string())?;
+        if owner.is_some() {
+            return Err("上一轮验证仍在释放设备，请稍后重试".into());
+        }
+        if core
+            .active
+            .lock()
+            .map_err(|e| e.to_string())?
+            .contains(&serial)
+        {
+            return Err("该设备有任务运行或排队，请先停止任务".into());
+        }
+        let id = util::id();
+        let folder = self.root.join(&id);
+        util::mkdir(&folder)?;
+        let pass = Arc::new(Pass {
+            folder,
+            assets: snapshots,
+            status: Mutex::new(json!({"phase":"starting", "results":{}})),
+            input: Mutex::new(None),
+            polled: Mutex::new(Instant::now()),
+        });
+        let mut child = command
+            .arg("--verify")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("无法启动验证引擎，请更新视频组件。{e}"))?;
+        let mut input = child.stdin.take().ok_or("验证引擎输入不可用")?;
+        let output = child.stdout.take().ok_or("验证引擎输出不可用")?;
+        let spec = json!({"directory":pass.folder, "single":single,"assets":manifest});
+        if writeln!(input, "{spec}").is_err() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("无法初始化验证引擎，请检查视频组件版本".into());
+        }
+        *pass.input.lock().map_err(|e| e.to_string())? = Some(input);
+        self.passes
+            .lock()
+            .map_err(|e| e.to_string())?
+            .insert(id.clone(), pass.clone());
+        *owner = Some(serial);
+        let device = self.device.clone();
+        thread::spawn(move || {
+            let mut last =
+                json!({"phase":"error", "problem":"验证引擎意外退出，请检查视频组件和可用内存。"});
+            for line in BufReader::new(output)
+                .lines()
+                .map_while(std::result::Result::ok)
+            {
+                let Ok(event) = serde_json::from_str::<Value>(&line) else {
+                    continue;
+                };
+                if matches!(s(&event, "phase"), "done" | "error" | "cancelled") {
+                    last = event;
+                    break;
+                }
+                if pass
+                    .polled
+                    .lock()
+                    .is_ok_and(|t| t.elapsed() > Duration::from_secs(120))
+                {
+                    let _ = pass.send("cancel");
+                }
+                pass.observe(event);
+            }
+            if let Ok(mut pipe) = pass.input.lock() {
+                pipe.take();
+            }
+            let _ = child.wait();
+            if let Ok(mut state) = pass.status.lock() {
+                if let Some(fields) = state.as_object_mut() {
+                    fields.remove("preview");
+                }
+            }
+            if let Ok(mut lock) = device.lock() {
+                lock.take();
+            }
+            pass.observe(last);
+        });
+        Ok(id)
+    }
+
+    pub fn status(&self, id: &str) -> Result<Value> {
+        let pass = self.get(id)?;
+        *pass.polled.lock().map_err(|e| e.to_string())? = Instant::now();
+        let state = pass.status.lock().map_err(|e| e.to_string())?;
+        Ok(state.clone())
+    }
+
+    pub fn action(&self, id: &str, action: &str) -> Result<()> {
+        if action == "release" {
+            if let Some(pass) = self.passes.lock().map_err(|e| e.to_string())?.remove(id) {
+                let _ = pass.send("cancel");
+            }
+            return Ok(());
+        }
+        if !matches!(action, "finish" | "stopScan" | "reconnect") {
+            return Err("验证操作无效".into());
+        }
+        self.get(id)?.send(action)
+    }
+
+    pub fn evidence(&self, id: &str, asset: &str) -> Result<String> {
+        let pass = self.get(id)?;
+        let frame = {
+            let status = pass.status.lock().map_err(|e| e.to_string())?;
+            if s(&status, "phase") != "done" {
+                return Err("验证尚未完成".into());
+            }
+            status["results"][asset]["frame"]
+                .as_u64()
+                .ok_or("没有匹配画面")?
+        };
+        let bytes =
+            fs::read(pass.folder.join(format!("{frame}.jpg"))).map_err(|e| e.to_string())?;
+        Ok(format!(
+            "data:image/jpeg;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        ))
+    }
+
+    pub fn save(&self, core: &Core, selections: Vec<Selection>) -> Result<Value> {
+        let mut approved = HashMap::new();
+        for selection in selections {
+            let pass = self.get(&selection.pass_id)?;
+            let key = &selection.asset_id;
+            let status = pass.status.lock().map_err(|e| e.to_string())?;
+            let result = &status["results"][key];
+            let score = n(result, "score", 0.);
+            if s(&status, "phase") != "done"
+                || !pass.assets.contains_key(key)
+                || arr(result, "boxes").len() != 1
+                || score < 0.85
+                || (score < 0.95 && !selection.reviewed)
+                || approved.contains_key(key)
+                || !result["frame"].is_u64()
+                || n(result, "width", 0.) <= 0.
+                || n(result, "height", 0.) <= 0.
+                || n(result, "scaleX", 0.) <= 0.
+                || n(result, "scaleY", 0.) <= 0.
+            {
+                return Err("所选项中包含未完成、未复核或位置不唯一的结果".into());
+            }
+            let result = result.clone();
+            drop(status);
+            approved.insert(key.clone(), (pass, result));
+        }
+        if approved.is_empty() {
+            return Err("请勾选要保存的素材".into());
+        }
+        let mut connection = core.store.connection.lock().map_err(|e| e.to_string())?;
+        let tx = connection.transaction().map_err(|e| e.to_string())?;
+        let mut skipped = vec![];
+        let mut saved = 0;
+        let now = util::now();
+        for (key, (pass, result)) in approved {
+            let frozen = &pass.assets[&key];
+            let body: Option<String> = tx
+                .query_row(
+                    "SELECT body FROM documents WHERE kind='asset' AND id=?1",
+                    [&key],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(|e| e.to_string())?;
+            let current = body
+                .as_deref()
+                .map(|raw| core.store.decode_document("asset", raw))
+                .transpose()?;
+            let mut asset = frozen.document.clone();
+            if current.as_ref() != Some(&asset)
+                || b(&asset, "calibrated")
+                || frozen.digest.is_none()
+                || fingerprint(&asset) != frozen.digest
+            {
+                skipped.push(s(&asset, "name").to_owned());
+                continue;
+            }
+            for (reference, dimension, scale) in [
+                ("referenceWidth", "width", "scaleX"),
+                ("referenceHeight", "height", "scaleY"),
+            ] {
+                if n(&asset, reference, 0.) <= 0. {
+                    asset[reference] = json!(n(&result, dimension, 0.) / n(&result, scale, 1.));
+                }
+            }
+            asset["calibrated"] = json!(true);
+            asset["verifiedAt"] = json!(now);
+            tx.execute(
+                "UPDATE documents SET body=?1 WHERE kind='asset' AND id=?2",
+                [asset.to_string(), key],
+            )
+            .map_err(|e| e.to_string())?;
+            saved += 1;
+        }
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(json!({"saved":saved,"skipped":skipped}))
+    }
+
+    pub fn shutdown(&self) {
+        if let Ok(mut passes) = self.passes.lock() {
+            for (_, pass) in passes.drain() {
+                let _ = pass.send("cancel");
+            }
+        }
+    }
+}

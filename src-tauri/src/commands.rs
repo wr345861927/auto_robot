@@ -330,3 +330,64 @@ pub fn open_data_dir(state: State<'_>) -> Result<()> {
         .map_err(|e| e.to_string())?;
     Ok(())
 }
+
+#[tauri::command]
+pub async fn verification_preview(state: State<'_>, serial: String) -> Result<Value> {
+    use base64::Engine;
+    let core = state.inner().clone();
+    blocking(move || {
+        let io = core.io_lock(&serial)?;
+        let _guard = io.lock().map_err(|e| e.to_string())?;
+        let bytes = core.adb().screen(&serial, || false)?;
+        let (width, height) = image::ImageReader::with_format(
+            std::io::Cursor::new(&bytes),
+            image::ImageFormat::Png,
+        )
+        .into_dimensions()
+        .map_err(|e| e.to_string())?;
+        let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+        Ok(json!({"width":width,"height":height,"preview":format!("data:image/png;base64,{encoded}")}))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn verification_start(
+    state: State<'_>,
+    serial: String,
+    ids: Vec<String>,
+    single: bool,
+    task_id: Option<String>,
+) -> Result<String> {
+    let core = state.inner().clone();
+    blocking(move || core.verification.start(&core, serial, ids, single, task_id)).await
+}
+
+#[tauri::command]
+pub fn verification_status(state: State<'_>, id: String) -> Result<Value> {
+    state.verification.status(&id)
+}
+
+#[tauri::command]
+pub fn verification_action(state: State<'_>, id: String, action: String) -> Result<()> {
+    state.verification.action(&id, &action)
+}
+
+#[tauri::command]
+pub async fn verification_evidence(
+    state: State<'_>,
+    id: String,
+    asset: String,
+) -> Result<String> {
+    let core = state.inner().clone();
+    blocking(move || core.verification.evidence(&id, &asset)).await
+}
+
+#[tauri::command]
+pub async fn verification_save(
+    state: State<'_>,
+    selections: Vec<crate::verification::Selection>,
+) -> Result<Value> {
+    let core = state.inner().clone();
+    blocking(move || core.verification.save(&core, selections)).await
+}

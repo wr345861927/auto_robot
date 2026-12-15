@@ -5,6 +5,7 @@ import { ElMessageBox } from 'element-plus';
 import { useAppStore, ipc, attempt } from '../store';
 import type { AssetDefinition } from '../types';
 import Icon from '../components/Icon.vue';
+import Verification from '../components/verification/Verification.vue';
 import ScreenInspector from '../components/ScreenInspector.vue';
 const app = useAppStore(),
   search = ref(''),
@@ -74,9 +75,10 @@ async function remove(asset: AssetDefinition) {
             <el-button @click="importAssets">
                 <Icon name="upload" :size="16" />导入图片
             </el-button>
-            <el-button type="primary" @click="openCapture()">
+            <el-button @click="openCapture()">
                 <Icon name="crop" :size="16" />从屏幕截取
             </el-button>
+            <Verification :images="images" :filtered="filtered" />
         </div>
     </header>
     <div class="library-toolbar">
@@ -192,7 +194,7 @@ async function remove(asset: AssetDefinition) {
     <div>
       <b>先验证，再运行</b>
       <p>
-        截取图片后，在截图调试中执行匹配验证。成功后会记录设备分辨率，旧素材不会被自动推测校准尺寸。任务包导入的素材沿用导出方校准，运行时按素材参考尺寸自动匹配；跨设备验证不会改写原始尺寸基准。
+        用「验证当前页」检查一张截图，或用「自动验证」连续采集多个页面。批量结果需勾选并保存后才生效。单张素材仍可在截图调试中验证，跨设备验证会保留原始参考尺寸。
       </p>
     </div>
   </div>

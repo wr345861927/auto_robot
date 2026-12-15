@@ -1,9 +1,13 @@
 use crate::util::{self, s, Result};
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
-use std::{path::Path, sync::Mutex};
+use std::{
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
 pub struct Store {
     pub connection: Mutex<Connection>,
+    asset_dir: PathBuf,
 }
 fn versioned(kind: &str, value: &Value) -> Result<Value> {
     let mut value = value.clone();
@@ -35,7 +39,22 @@ impl Store {
             .map_err(|e| e.to_string())?;
         Ok(Self {
             connection: Mutex::new(conn),
+            asset_dir: path.with_file_name("assets"),
         })
+    }
+    pub(crate) fn decode_document(&self, kind: &str, body: &str) -> Result<Value> {
+        let mut value: Value = serde_json::from_str(body).map_err(|e| e.to_string())?;
+        // 迁移数据目录后，库内图片仍与数据库相邻，旧记录中的绝对路径可能已失效。
+        if kind == "asset" {
+            if let Ok(id) = uuid::Uuid::parse_str(s(&value, "id")) {
+                let filename = format!("{id}.png");
+                let stored = Path::new(s(&value, "path"));
+                if stored.ends_with(Path::new("assets").join(&filename)) {
+                    value["path"] = json!(self.asset_dir.join(filename));
+                }
+            }
+        }
+        Ok(value)
     }
     pub fn list(&self, kind: &str) -> Result<Vec<Value>> {
         let conn = self.connection.lock().map_err(|e| e.to_string())?;
@@ -45,10 +64,8 @@ impl Store {
         let rows = stmt
             .query_map([kind], |r| r.get::<_, String>(0))
             .map_err(|e| e.to_string())?;
-        rows.map(|r| {
-            serde_json::from_str(&r.map_err(|e| e.to_string())?).map_err(|e| e.to_string())
-        })
-        .collect()
+        rows.map(|r| self.decode_document(kind, &r.map_err(|e| e.to_string())?))
+            .collect()
     }
     pub fn get(&self, kind: &str, id: &str) -> Result<Value> {
         let conn = self.connection.lock().map_err(|e| e.to_string())?;
@@ -59,7 +76,7 @@ impl Store {
                 |r| r.get(0),
             )
             .map_err(|_| format!("找不到 {kind}: {id}"))?;
-        serde_json::from_str(&body).map_err(|e| e.to_string())
+        self.decode_document(kind, &body)
     }
     pub fn put(&self, kind: &str, id: &str, value: &Value) -> Result<()> {
         let value = versioned(kind, value)?;

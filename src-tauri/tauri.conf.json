@@ -43,6 +43,7 @@
       "../resources/stream/": "stream/",
       "../resources/prerequisites/": "prerequisites/",
       "../resources/licenses/": "licenses/",
+      "../LICENSE": "LICENSE",
       "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
       "../README.md": "README.md"
     },

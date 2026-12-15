@@ -1,0 +1,288 @@
+<script setup lang="ts">
+import { computed, provide, ref, watch } from 'vue';
+import type { AssetDefinition } from '../../types';
+import Icon from '../Icon.vue';
+import Review from './Review.vue';
+import AssetCrop from './AssetCrop.vue';
+import Scene from './Scene.vue';
+import { useVerification, scoreOf, stamp, type Row } from './session';
+import './verification.css';
+
+const props = defineProps<{ filtered: AssetDefinition[]; images: Record<string, string> }>();
+provide('verificationImages', () => props.images);
+const {
+    library, pending, phase, mode, device, deviceNames, range, scopes, targets, queued, waiting, chosen,
+    found, todo, failures, count, looking, fromReview, round, elapsed, size, kept, recent, summary, stats, busy,
+    warning, online, occupied, previewing, saving, setup, start, action, supplement, discard, save, preview,
+} = useVerification(props);
+
+const zoom = ref<{ scene: string; row?: Row }>();
+const showScope = ref(false);
+const scopeSearch = ref('');
+const scopeList = computed(() => targets.value.filter(row => row.name.includes(scopeSearch.value.trim())));
+const needsRetry = computed(() => waiting.value.filter(row => !row.skipped));
+const liveItems = computed(() => {
+    if (looking.value === 'errors') {
+        return failures.value;
+    }
+    return looking.value === 'waiting' ? todo.value : found.value;
+});
+const isLive = computed(() => phase.value === 'live' || phase.value === 'paused');
+const single = computed(() => mode.value === 'single');
+const isSetup = computed(() => phase.value === 'setup');
+const isReview = computed(() => phase.value === 'review');
+const isScan = computed(() => phase.value === 'scan' || phase.value === 'drain');
+const dimensions = computed(() => stats.value.width ? stats.value.width + ' × ' + stats.value.height : '');
+const step = computed(() => isSetup.value ? 1 : isReview.value ? 3 : 2);
+const progress = computed(() => isScan.value ? stats.value.progress ?? 0
+    : Math.round(found.value.length * 100 / Math.max(1, count.value)));
+const headline = computed(() => {
+    if (isReview.value) {
+        return '验证结果';
+    }
+    if (isSetup.value && fromReview.value) {
+        return '补采素材';
+    }
+    return single.value ? '验证当前页' : '自动验证';
+});
+const liveTitle = computed(() => {
+    switch (phase.value) {
+        case 'starting':
+            return single.value ? '正在获取设备截图' : '正在连接设备';
+        case 'paused':
+            return '设备连接中断，已暂停采集';
+        case 'drain':
+            return '正在处理已保留的画面';
+        case 'scan':
+            return '正在补扫 ' + todo.value.length + ' 个素材';
+        case 'snapshot':
+            return '正在验证当前画面';
+        default:
+            return '正在采集并匹配';
+    }
+});
+const hint = computed(() => {
+    if (phase.value === 'paused') {
+        return (stats.value.problem || '设备断连') + '。画面已保留，可重连同一设备或结束采集。';
+    }
+    if (isScan.value) {
+        return '已停止录屏。只查找尚未可靠命中的素材，已命中项不再参与。';
+    }
+    if (single.value) {
+        return '只匹配这一张截图，未出现的素材可在结果中补采。';
+    }
+    if (warning.value) {
+        return '接近采集上限。到达 5 分钟或 256 MB 后将自动结束并补扫。';
+    }
+    return '在手机上依次打开目标页面，每页建议停留半秒。';
+});
+const previewHint = computed(() => {
+    if (!online.value) {
+        return '请连接手机并选择在线设备';
+    }
+    if (occupied.value) {
+        return '设备有任务运行或排队，请先停止任务';
+    }
+    return stats.value.problem || (previewing.value ? '正在获取预览…' : '等待设备画面…');
+});
+function showTargets() {
+    scopeSearch.value = '';
+    showScope.value = true;
+}
+function showLarge(scene: string, row?: Row) {
+    zoom.value = { scene, row };
+}
+watch(phase, () => {
+    showScope.value = false;
+    zoom.value = undefined;
+});
+</script>
+<template>
+    <el-button :disabled="!pending.length" @click="setup('single')">
+        <Icon name="screen" :size="16" />验证当前页
+    </el-button>
+    <el-button type="primary" :disabled="!pending.length" @click="setup()">
+        <Icon name="scan" :size="17" />自动验证
+    </el-button>
+    <el-dialog append-to-body modal-class="asset-verification"
+        v-if="phase !== 'library'" :model-value="true" :title="headline" :show-close="false"
+        :before-close="() => discard()" :close-on-click-modal="false"
+        :class="['verify', { results: isReview, working: busy }]" align-center destroy-on-close
+    >
+        <template #header="{ titleId }">
+            <div class="dialog-title">
+                <h2 :id="titleId">{{ headline }}</h2>
+                <div class="stepper" aria-label="验证阶段">
+                    <template v-for="(title, i) in ['选择范围', single ? '截图匹配' : '采集与匹配', '确认结果']" :key="i">
+                        <Icon v-if="i" name="chevron" :size="12" />
+                        <span :class="{ current: step === i+1, done: step > i+1 }" :aria-current="step === i+1 ? 'step' : undefined">
+                            <b><Icon v-if="step > i+1" name="check" :size="12" />{{ step > i+1 ? '' : i+1 }}</b>
+                            {{ title }}
+                        </span>
+                    </template>
+                </div>
+                <span class="narrow-summary" v-if="isReview">{{ summary }}</span>
+                <span class="source-label">{{ deviceNames[device] || device || "未连接设备" }}</span>
+                <button class="close-button" aria-label="关闭验证窗口" @click="discard"><Icon name="close" :size="18" /></button>
+            </div>
+        </template>
+
+        <div v-if="!isReview" class="capture-body">
+            <section class="device-preview">
+                <div class="preview-label">
+                    <span><span class="status-dot" :class="phase === 'paused' || !stats.preview ? 'muted' : 'good'"></span>
+                        {{ phase === 'paused' ? '最后一帧' : isSetup ? '设备预览' : isLive ? '实时画面' : '已采集画面' }}
+                    </span>
+                    <span>{{ dimensions }}</span>
+                </div>
+                <div class="device-image">
+                    <Scene v-if="stats.preview" :scene="stats.preview" :offline="phase === 'paused'" @zoom="showLarge(stats.preview)" />
+                    <div v-else class="none">{{ previewHint }}</div>
+                </div>
+                <el-button v-if="isSetup" link :loading="previewing" :disabled="!online || occupied" @click="preview">
+                    <Icon name="refresh" :size="14" />刷新预览
+                </el-button>
+                <span v-else class="device-note">仅预览 · 请在手机上操作</span>
+            </section>
+
+            <section v-if="isSetup" class="form-content">
+                <div class="mode-options" role="group" aria-label="验证方式">
+                    <button type="button" :aria-pressed="!single" @click="mode = 'continuous'">
+                        <Icon name="scan" :size="19" />连续采集
+                    </button>
+                    <button type="button" :aria-pressed="single" @click="mode = 'single'">
+                        <Icon name="screen" :size="18" />仅当前页
+                    </button>
+                </div>
+                <p class="sub" v-if="single">采集一张设备截图，验证这张图中出现的素材。不会录屏。</p>
+                <p class="sub" v-else>开始后操作手机，依次打开目标页面。全部可靠命中时自动结束。</p>
+                <div class="field">
+                    <label for="device-input">验证设备</label>
+                    <el-select id="device-input" placeholder="请选择在线设备" v-model="device" :disabled="fromReview" aria-label="验证设备">
+                        <el-option v-for="(name, id) in deviceNames" :key="id" :label="name" :value="id" />
+                    </el-select>
+                </div>
+                <div class="field">
+                    <label for="scope-input">验证范围 <span>已跳过 {{ library.length - pending.length }} 个已校准素材</span></label>
+                    <el-select id="scope-input" filterable v-model="range" :disabled="fromReview" aria-label="验证范围">
+                        <el-option v-for="item in scopes" :key="item.key" :disabled="!item.rows.length"
+                            :label="item.name + '（' + item.rows.length + '）'" :value="item.key" />
+                    </el-select>
+                </div>
+                <div class="scope-preview" aria-label="本轮素材">
+                    <el-tooltip v-for="item in targets.slice(0, 7)" :key="item.id" :content="item.name" placement="top" :show-after="200">
+                        <span class="crop-holder"><AssetCrop :item="item" :size="30" :width="32" /></span>
+                    </el-tooltip>
+                    <button v-if="targets.length > 7" class="more-assets" aria-label="查看本轮全部素材"
+                        @click="showTargets">+{{ targets.length - 7 }}</button>
+                </div>
+                <div class="rule-box">
+                    <Icon name="info" :size="17" />
+                    <div>
+                        <b>{{ fromReview ? '仅补采所选素材' : '首次可靠命中即停止查找该素材' }}</b>
+                        <p>{{ fromReview ? '上轮的命中和勾选都会保留。' : '原图匹配分数达到 95% 且位置唯一时预选，保存后才更新素材库。' }}</p>
+                    </div>
+                </div>
+            </section>
+
+            <section v-else class="live-content">
+                <div class="live-title">
+                    <span v-if="phase === 'live'" class="rec-dot"></span>
+                    <Icon v-else :name="phase === 'paused' ? 'wifi' : 'scan'" :size="18" />
+                    <h3 aria-live="polite">{{ liveTitle }}</h3>
+                    <strong class="time">{{ stamp(elapsed) }}</strong>
+                </div>
+                <p class="sub" :class="{ warn: warning || phase === 'paused' }">{{ hint }}</p>
+                <div class="numbers">
+                    <span v-if="isLive">已可靠命中 <b>{{ found.length }}</b> / {{ count }} 个</span>
+                    <span v-else>{{ isScan ? '处理进度' : '可靠命中比例' }} <b>{{ progress }}%</b></span>
+                    <span v-if="!single">保留 {{ kept }} 帧 · {{ size.toFixed(1) }} MB</span>
+                    <span v-else>{{ stats.frames || stats.preview ? '已获取 1 张截图' : '正在获取截图' }}</span>
+                </div>
+                <div class="progress" role="progressbar" :aria-label="isLive ? '可靠命中比例' : '当前处理进度'"
+                    :aria-valuenow="progress" aria-valuemin="0" aria-valuemax="100">
+                    <div :style="{ width: progress + '%' }"></div>
+                </div>
+                <div class="live-label">
+                    <div class="compact-tabs">
+                        <button :aria-pressed="looking === 'waiting'" @click="looking = 'waiting'">仍在查找 {{ todo.length }}</button>
+                        <button :aria-pressed="looking === 'found'" @click="looking = 'found'">已命中 {{ found.length }}</button>
+                        <button v-if="failures.length" :aria-pressed="looking === 'errors'" @click="looking = 'errors'">异常 {{ failures.length }}</button>
+                    </div>
+                    <el-tooltip content="多个线程共享画面并行匹配不同素材，已可靠命中的素材退出队列。" placement="top">
+                        <button class="threads"><Icon name="layers" :size="15" />{{ stats.threads ? '自动 · ' + stats.threads + ' 线程' : '自动分配线程' }}</button>
+                    </el-tooltip>
+                </div>
+                <div class="live-items">
+                    <div class="live-row" v-for="row in liveItems" :key="row.id">
+                        <span class="crop-holder"><AssetCrop :item="row" :size="30" :width="34" /></span>
+                        <div><b>{{ row.name }}</b><small v-if="row.error" :title="row.error">无法验证</small><small v-else-if="row.phase === 'check'">{{ row.other ? '多个位置' : '候选 ' + scoreOf(row) }}</small>
+                            <small v-else-if="row.phase === 'hit'" class="ok-text">{{ scoreOf(row) }} · 已停止查找</small></div>
+                    </div>
+                    <p v-if="!liveItems.length" class="sub">{{ looking === 'found' ? '命中后，素材会移到这里。' : '正在整理验证结果…' }}</p>
+                </div>
+                <div class="latest">
+                    <template v-if="(stats.backlog ?? 0) > 1 && isLive">仍有 {{ stats.backlog }} 张画面待处理，结束后将继续匹配。</template>
+                    <template v-else-if="recent && recent.phase !== 'search'">
+                        <Icon :name="recent.phase === 'hit' ? 'check' : 'target'" :size="17" />
+                        {{ recent.phase === 'hit' ? '刚刚命中' : '发现候选' }} · {{ recent.name }} · {{ scoreOf(recent) }}
+                    </template>
+                    <template v-else>{{ fromReview ? '上一轮的勾选已保留' : '只保留每个素材的最佳结果，确认后写入' }}</template>
+                </div>
+            </section>
+        </div>
+
+        <Review v-else :rows="queued" :summary="summary" :elapsed="elapsed" :kept="kept" :single="single"
+            :round="round"
+            @zoom="showLarge" @supplement="supplement" />
+
+        <template #footer>
+            <template v-if="isSetup">
+                <span class="footer-caption">{{ single ? '仅在本机处理截图' : '本地临时录屏 · 无音频 · 最长 5 分钟 / 256 MB' }}</span>
+                <el-button @click="discard">{{ fromReview ? '返回结果' : '取消' }}</el-button>
+                <el-button type="primary" :disabled="!targets.length || !online || occupied || previewing" @click="start">
+                    <Icon :name="single ? 'target' : 'play'" :size="15" />{{ single ? '验证当前页' : '开始验证' }}（{{ targets.length }}）
+                </el-button>
+            </template>
+            <template v-else-if="busy">
+                <span class="footer-caption">{{ stats.reason || (isLive ? '结束后仅补扫尚未可靠命中的素材' : '无需继续操作设备') }}</span>
+                <el-button link class="discard" @click="discard">放弃验证</el-button>
+                <el-button v-if="phase === 'paused'" @click="action('finish')">用已有画面验证</el-button>
+                <el-button v-if="phase === 'paused'" type="primary" @click="action('reconnect')">重新连接</el-button>
+                <el-button v-else-if="isLive" type="primary" @click="action('finish')"><Icon name="stop" :size="15" />结束验证</el-button>
+                <el-button v-else-if="isScan" @click="action('stopScan')">{{ phase === 'drain' ? '停止处理并查看结果' : '停止补扫并查看结果' }}</el-button>
+            </template>
+            <template v-else-if="isReview">
+                <div class="footer-caption">
+                    <strong>已选 {{ chosen.length }} / {{ queued.length }} 个</strong>
+                    <span>未选项保持待校准，退出后清除临时画面</span>
+                </div>
+                <el-button link @click="discard">退出</el-button>
+                <el-button v-if="needsRetry.length" @click="supplement(needsRetry)">
+                    <Icon name="refresh" :size="15" />补采剩余（{{ needsRetry.length }}）
+                </el-button>
+                <el-button type="primary" :disabled="!chosen.length" :loading="saving" @click="save">
+                    <Icon name="check" :size="16" />保存校准（{{ chosen.length }}）
+                </el-button>
+            </template>
+        </template>
+    </el-dialog>
+    <el-dialog append-to-body modal-class="asset-verification" v-if="showScope" :model-value="true" width="530" align-center title="本轮验证素材" @close="showScope = false">
+        <el-input v-model="scopeSearch" aria-label="搜索本轮素材" placeholder="搜索本轮素材" clearable>
+            <template #prefix><Icon name="search" :size="16" /></template>
+        </el-input>
+        <div class="scope-list">
+            <div v-for="item in scopeList" :key="item.id" class="live-row">
+                <span class="crop-holder"><AssetCrop :item="item" :size="30" :width="34" /></span>
+                <div><b>{{ item.name }}</b><small>{{ item.width }} × {{ item.height }}</small></div>
+            </div>
+            <p v-if="!scopeList.length" class="sub">没有符合条件的素材</p>
+        </div>
+        <template #footer>
+            <el-button type="primary" @click="showScope = false">返回设置</el-button>
+        </template>
+    </el-dialog>
+    <el-dialog append-to-body modal-class="asset-verification" v-if="zoom" class="zoom-dialog" title="画面详情" :model-value="true" align-center @close="zoom = undefined">
+        <Scene :scene="zoom.scene" :row="zoom.row" expanded @zoom="zoom = undefined" />
+    </el-dialog>
+</template>

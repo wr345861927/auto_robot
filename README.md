@@ -2,6 +2,14 @@
 
 面向 Windows 10/11 x64 的本地 Android 自动化桌面工具。通过节点流程图配置截图识别、点击、OCR、控件查找、判断、循环与子流程。无需 Java、Python 或业务服务器；ADB 和离线识别引擎随安装包提供。
 
+## 开源协议
+
+Copyright (C) 2026 Auto Robot contributors
+
+Auto Robot 的原创代码采用 [GNU 通用公共许可证第 3 版](LICENSE)（`GPL-3.0-only`）。分发修改版时，须按 GPL 第 3 版授权并注明修改及日期。分发可执行文件时，须按协议第 6 条向接收者提供该版本的完整对应源码或其获取方式。
+
+第三方组件、模型和素材各自适用其原有许可，详见[第三方声明](THIRD_PARTY_NOTICES.md)。
+
 ## 使用
 
 1. 安装 `artifacts` 中的 Windows 安装包并启动 Auto Robot。

@@ -5,6 +5,15 @@ if (!$SkipInstall) { Invoke-Npm ci }
 if (!(Test-Path -LiteralPath 'src-tauri\binaries\vision-worker-x86_64-pc-windows-msvc.exe')) {
     & "$PSScriptRoot\build-vision.ps1" -Prepare
 }
+# The bundled helper must understand the verification protocol after an upgrade.
+$streamHelper = Get-Item -LiteralPath 'src-tauri\binaries\stream-worker-x86_64-pc-windows-msvc.exe' -ErrorAction SilentlyContinue
+$streamSources = Get-Item -Path 'stream\*.py','stream\worker.spec','stream\requirements.txt','vision\template_matching.py'
+$streamChanged = $streamSources | Where-Object {
+    $streamHelper -and $_.LastWriteTimeUtc -gt $streamHelper.LastWriteTimeUtc
+}
+if (!$streamHelper -or $streamChanged -or !(Test-Path -LiteralPath 'resources\stream\scrcpy-server-v3.3.4')) {
+    & "$PSScriptRoot\build-stream.ps1"
+}
 if (Test-Path -LiteralPath '.venv\Scripts\python.exe') {
     $env:AUTO_ROBOT_VISION_PYTHON = (Resolve-Path -LiteralPath '.venv\Scripts\python.exe').Path
 }

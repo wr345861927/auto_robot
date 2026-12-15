@@ -48,10 +48,15 @@ def touch_message(action, x, y, size, pressure):
                         x, y, width, height, min(0xFFFF, int(pressure * 65536)), 0, 0))
 
 
-def read_exact(connection, size):
+def read_exact(connection, size, idle=None):
     data = bytearray()
     while len(data) < size:
-        chunk = connection.recv(size - len(data))
+        try:
+            chunk = connection.recv(size - len(data))
+        except socket.timeout:
+            if idle is not None and not data and idle():
+                continue
+            raise
         if not chunk:
             raise EOFError("视频连接已断开")
         data.extend(chunk)
@@ -77,7 +82,8 @@ class Decoder:
 
 
 class Stream:
-    def __init__(self, args):
+    def __init__(self, args, observer=None):
+        self.observer = observer
         self.args = args
         self.stop = threading.Event()
         self.condition = threading.Condition()
@@ -119,7 +125,7 @@ class Stream:
             self.process = subprocess.Popen(self.command(
                 "shell", "CLASSPATH=" + self.remote, "app_process", "/",
                 "com.genymobile.scrcpy.Server", VERSION, "scid=" + scid,
-                "tunnel_forward=true", "audio=false", "control=true",
+                "tunnel_forward=true", "audio=false", "control=false" if self.observer else "control=true",
                 # Device messages (clipboard) are never consumed here, so keep
                 # the control socket write-only.
                 "clipboard_autosync=false", "cleanup=true",
@@ -153,17 +159,31 @@ class Stream:
             if self.stop.is_set():
                 return
             self.connection.settimeout(5)
-            self.connect_control()
+            if not self.observer:
+                self.connect_control()
             trace("handshake_ready")
             codec, width, height = struct.unpack(">III", read_exact(self.connection, 12))
             if codec != 0x68323634 or not (0 < width <= 16384 and 0 < height <= 16384):
                 raise ValueError("scrcpy 视频格式或尺寸无效")
             decoder = Decoder()
+            idle = None
             while not self.stop.is_set():
-                flags, size = struct.unpack(">QI", read_exact(self.connection, 12))
+                flags, size = struct.unpack(">QI", read_exact(self.connection, 12, idle))
                 if not 0 < size <= MAX_PACKET:
                     raise ValueError("scrcpy 视频包长度无效")
-                for frame in decoder.decode(flags, read_exact(self.connection, size)):
+                if idle:
+                    self.connection.settimeout(5)
+                payload = read_exact(self.connection, size)
+                frames = decoder.decode(flags, payload)
+                if self.observer:
+                    if frames or idle:
+                        # A still device can stop sending packets. Poll the stop flag
+                        # instead of waiting indefinitely for a blocked Windows recv.
+                        idle = lambda: not self.stop.is_set() and self.process.poll() is None
+                        self.connection.settimeout(0.35)
+                    self.observer.record(self, flags, payload, frames)
+                    continue
+                for frame in frames:
                     with self.condition:
                         self.sequence += 1
                         if self.sequence == 1:
@@ -329,9 +349,14 @@ def main():
     parser.add_argument("--serial", required=True)
     parser.add_argument("--server", required=True)
     parser.add_argument("--fps", type=int, required=True)
+    parser.add_argument("--verify", action="store_true")
     args = parser.parse_args()
     if not 1 <= args.fps <= 60:
         parser.error("fps must be 1..60")
+    if args.verify:
+        from verification import run_verification
+        run_verification(args, Stream, Decoder, video_size)
+        return
     stream = Stream(args)
     requests = queue.Queue()
     output = threading.Lock()

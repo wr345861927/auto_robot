@@ -13,6 +13,7 @@ mod storage;
 mod stream;
 mod util;
 mod validation;
+mod verification;
 mod vision;
 use serde_json::json;
 use std::{path::PathBuf, sync::Arc};
@@ -65,6 +66,7 @@ fn self_check() -> util::Result<serde_json::Value> {
     let diagnostic_id = util::id();
     let export_task = json!({"schemaVersion":1,"id":diagnostic_id,"name":"诊断任务",
         "category":"general","entryNodeId":"end","variables":{},
+        "limits":{"maxSteps":10,"maxDurationSecs":30,"maxConsumables":0},
         "nodes":[{"id":"end","type":"end","params":{}}],"edges":[]});
     core.store.put("task", &diagnostic_id, &export_task)?;
     let zip = core.data.join("diagnostic-roundtrip.zip");
@@ -256,6 +258,12 @@ pub fn run() {
             commands::crop_asset,
             commands::import_asset,
             commands::asset_image,
+            commands::verification_preview,
+            commands::verification_start,
+            commands::verification_status,
+            commands::verification_action,
+            commands::verification_evidence,
+            commands::verification_save,
             commands::delete_asset,
             commands::inspect_frame,
             commands::save_schedule,
