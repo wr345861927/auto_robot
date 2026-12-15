@@ -114,14 +114,27 @@ pub fn parse_number(text: &str) -> Value {
     // must split the integer part into groups of exactly three digits, so labels,
     // multiple values, OCR debris and ambiguous forms such as `1,56` never
     // silently become a decision-making number.
-    let regex = regex::Regex::new(
-        r"\A([+-]?(?:(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?|\.[0-9]+))%?\z",
-    )
-    .unwrap();
-    let Some(captures) = regex.captures(&normalized) else {
-        return Value::Null;
+    let token = normalized.strip_suffix('%').unwrap_or(&normalized);
+    let unsigned = token.strip_prefix(['+', '-']).unwrap_or(token);
+    let digits = |value: &str| !value.is_empty() && value.bytes().all(|unit| unit.is_ascii_digit());
+    let integer = if let Some((integer, fraction)) = unsigned.split_once('.') {
+        if !digits(fraction) {
+            return Value::Null;
+        }
+        integer
+    } else {
+        unsigned
     };
-    match captures[1].replace(',', "").parse::<f64>() {
+    if integer.contains(',') {
+        let mut groups = integer.split(',');
+        let first = groups.next().unwrap_or_default();
+        if !digits(first) || first.len() > 3 || !groups.all(|g| g.len() == 3 && digits(g)) {
+            return Value::Null;
+        }
+    } else if !digits(integer) && !unsigned.starts_with('.') {
+        return Value::Null;
+    }
+    match token.replace(',', "").parse::<f64>() {
         Ok(value) if value.is_finite() => json!(value),
         _ => Value::Null,
     }

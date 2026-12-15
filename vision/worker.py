@@ -31,9 +31,11 @@ with contextlib.redirect_stdout(sys.stderr):
     import numpy as np
 
 if __package__:
+    from .smart_ocr import analyze as analyze_table
     from .scale_search import Frame, Pattern
     from .template_matching import content_bounds, distinct, peaks, scaled_template
 else:
+    from smart_ocr import analyze as analyze_table
     from scale_search import Frame, Pattern
     from template_matching import content_bounds, distinct, peaks, scaled_template
 
@@ -147,7 +149,7 @@ class VisionWorker:
         manifest = self.verify_models()
         self.get_engine()
         return {"ready": True, "engine": "rapidocr-onnxruntime-cpu", "modelVersion": manifest["modelVersion"],
-                "operations": ["hello", "match_templates", "ocr", "viewport", "shutdown"],
+                "operations": ["hello", "match_templates", "ocr", "smart_ocr", "viewport", "shutdown"],
                 "matchingVersions": [2, 3], "offline": True}
 
     def viewport(self, request):
@@ -276,11 +278,15 @@ class VisionWorker:
         best["matchingVersion"] = matching_version
         return best
 
-    def ocr(self, request):
-        image, offset_x, offset_y = crop_roi(read_image(request.get("imagePath")), request.get("roi"))
-        minimum = finite_number(request.get("minConfidence", 0.6), "minConfidence", 0, 1)
+    def text_items(self, image, offset_x=0, offset_y=0, upright=False):
         with contextlib.redirect_stdout(sys.stderr):
-            output = self.get_engine()(image)
+            engine = self.get_engine()
+            # RapidOCR 会保留调用参数，不能让横排识别改变普通 OCR 的方向策略。
+            previous = engine.use_cls
+            try:
+                output = engine(image, use_cls=False if upright else previous)
+            finally:
+                engine.use_cls = previous
         items = []
         boxes, texts, scores = output.boxes, output.txts, output.scores
         if boxes is not None and texts is not None and scores is not None:
@@ -295,6 +301,12 @@ class VisionWorker:
                 bottom = min(image.shape[0], int(math.ceil(float(points[:, 1].max()))))
                 items.append({"text": str(text), "confidence": confidence, "bounds": {
                     "x": left + offset_x, "y": top + offset_y, "width": max(0, right - left), "height": max(0, bottom - top)}})
+        return items
+
+    def ocr(self, request):
+        image, offset_x, offset_y = crop_roi(read_image(request.get("imagePath")), request.get("roi"))
+        minimum = finite_number(request.get("minConfidence", 0.6), "minConfidence", 0, 1)
+        items = self.text_items(image, offset_x, offset_y)
         accepted = [item for item in items if item["confidence"] >= minimum]
         # Preserve punctuation and raw strings. Rust owns numeric parsing and decisions.
         return {"text": "\n".join(item["text"] for item in accepted), "rawText": "\n".join(item["text"] for item in items),
@@ -314,6 +326,11 @@ class VisionWorker:
             return self.match_templates(request)
         if operation == "ocr":
             return self.ocr(request)
+        if operation == "smart_ocr":
+            image = read_image(request.get("imagePath"))
+            minimum = finite_number(request.get("minConfidence", 0.6), "minConfidence", 0, 1)
+            with contextlib.redirect_stdout(sys.stderr):
+                return analyze_table(self.get_engine(), image, request.get("layout"), minimum, self.text_items)
         if operation == "shutdown":
             return {"stopped": True}
         raise ValueError(f"Unsupported operation: {operation}")

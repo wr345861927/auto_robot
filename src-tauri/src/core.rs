@@ -407,6 +407,9 @@ impl Core {
         current_viewport: Option<&Value>,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Value> {
+        if kind == "smartOcr" {
+            return crate::smart_ocr::inspect(self, frame, params, assets.is_some(), cancelled);
+        }
         if kind == "geometry" {
             return self.adapt_action(
                 frame,

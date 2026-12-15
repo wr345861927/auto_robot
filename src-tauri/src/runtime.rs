@@ -138,6 +138,7 @@ fn check_orientation_transition(core: &Core) -> Result<Value> {
         root,
         variables: json!({}),
         locators: HashMap::new(),
+        table_layouts: HashMap::new(),
         writes: HashSet::new(),
         started: Instant::now(),
         key: "main".into(),
@@ -426,6 +427,7 @@ fn device_loop(core: Arc<Core>, serial: String) {
             job: &job,
             variables: root["variables"].clone(),
             locators: HashMap::new(),
+            table_layouts: HashMap::new(),
             writes: HashSet::new(),
             started: Instant::now(),
             key: "main".into(),
@@ -537,6 +539,7 @@ struct Context<'a> {
     root: Value,
     variables: Value,
     locators: HashMap<String, (String, Value)>,
+    table_layouts: HashMap<(String, String), Value>,
     writes: HashSet<String>,
     started: Instant,
     key: String,
@@ -908,10 +911,10 @@ impl Context<'_> {
                     params["viewportMode"] = self.root["viewportMode"].clone();
                 }
             }
-            let label = if kind == "match" {
-                "图片匹配"
-            } else {
-                "文字识别"
+            let label = match kind {
+                "match" => "图片匹配",
+                "smartOcr" => "智能识别",
+                _ => "文字识别",
             };
             let result = self.timed(&format!("{label}（第 {attempt} 次）"), |context| {
                 context
@@ -989,7 +992,7 @@ impl Context<'_> {
             );
             self.action_sent = false;
             let node_started = Instant::now();
-            let retries = if ["screenshot", "ocr", "locate"].contains(&s(&node, "type")) {
+            let retries = if ["screenshot", "ocr", "smartOcr", "locate"].contains(&s(&node, "type")) {
                 n(&node["params"], "retries", 0.0).clamp(0.0, 5.0) as usize
             } else {
                 0
@@ -1204,6 +1207,7 @@ impl Context<'_> {
                 root: self.root.clone(),
                 variables: self.variables.clone(),
                 locators: self.locators.clone(),
+                table_layouts: HashMap::new(),
                 writes: HashSet::new(),
                 started: self.started,
                 key: id.into(),
@@ -1347,6 +1351,37 @@ impl Context<'_> {
                 fs::copy(s(&frame, "path"), &path).map_err(|e| e.to_string())?;
                 self.variables[output] =
                     json!({"path":path,"width":frame["width"],"height":frame["height"]});
+            }
+            "smartOcr" => {
+                let bindings = arr(p, "bindings");
+                // 先清除整组字段。失败、重试和并行汇合都不能读到上一次的数字。
+                for key in std::iter::once(output).chain(bindings.iter().map(|v| s(v, "variable"))) {
+                    self.writes.insert(key.to_string());
+                    self.locators.remove(key);
+                    self.variables[key] = json!({"found":false,"text":"","number":null});
+                }
+                let cache_key = (self.task_id.clone(), s(node, "id").to_string());
+                let mut params = p.clone();
+                params["_layout"] = self.table_layouts.remove(&cache_key).unwrap_or(Value::Null);
+                let mut result = self.detect(kind, &params, fresh)?;
+                let found = b(&result, "found");
+                let layout = result["layout"].take();
+                let fields = result["fields"].take();
+                if found {
+                    if layout.is_object() {
+                        self.table_layouts.insert(cache_key, layout);
+                    }
+                    for field in &bindings {
+                        let key = s(field, "variable");
+                        self.variables[key] = fields[key].clone();
+                    }
+                }
+                if let Some(obj) = result.as_object_mut() {
+                    obj.remove("layout");
+                    obj.remove("fields");
+                }
+                self.variables[output] = result;
+                return Ok(if found { "success" } else { "notFound" }.into());
             }
             "match" | "ocr" | "locate" => {
                 self.writes.insert(output.into());

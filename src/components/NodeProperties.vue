@@ -8,6 +8,8 @@ import Icon from './Icon.vue';
 import MatchOptions from './MatchOptions.vue';
 import { currentMatchMode, type MatchMode } from '../matching';
 import AdaptationEditor from './AdaptationEditor.vue';
+import SmartOcrEditor from './SmartOcrEditor.vue';
+import { smartPaths, type SmartConfig } from '../smartOcr';
 import { parallelVariablePaths } from '../parallel';
 const node = defineModel<NodeDefinition>({ required: true });
 const props = defineProps<{ task: TaskDefinition }>();
@@ -19,9 +21,14 @@ const emit = defineEmits<{
   openSubflow: [id: string];
   addBranch: [];
   removeBranch: [id: string];
+    checkpoint: [];
 }>();
 const app = useAppStore();
 const params = computed(() => node.value.params);
+function applySmart(config: SmartConfig) {
+    emit('checkpoint');
+    Object.assign(params.value, config);
+}
 const freshScreen = computed({
   get: () => params.value.freshScreen !== false,
   set: (value: boolean) => {
@@ -46,11 +53,11 @@ const matchTimeout = computed({
     delete params.value.timeoutMaxMs;
   },
 });
-const variables = computed(() => [
+const variables = computed(() => Array.from(new Set([
   ...Object.keys(props.task.variables),
   ...parallelVariablePaths(props.task, app.tasks),
   ...props.task.nodes.flatMap((n) =>
-    n.params.output && n.type !== 'parallel'
+    n.type === 'smartOcr' ? smartPaths(n.params) : n.params.output && n.type !== 'parallel'
       ? [
           `${n.params.output}.found`,
           `${n.params.output}.text`,
@@ -59,7 +66,7 @@ const variables = computed(() => [
         ]
       : [],
   ),
-]);
+])));
 const useCoords = computed({
   get: () => params.value.x !== undefined,
   set: (value: boolean) => {
@@ -119,6 +126,14 @@ const scales = computed({
         label="结果变量"
         ><el-input v-model="params.output" placeholder="例如 match"
       /></el-form-item>
+        <SmartOcrEditor
+            v-if="node.type === 'smartOcr'"
+            :key="node.id"
+            :params="params"
+            :task="task"
+            :node-id="node.id"
+            @apply="applySmart"
+        />
       <template v-if="node.type === 'match'"
         ><el-form-item label="候选模板（匹配任意一个）"
           ><el-select
@@ -377,7 +392,7 @@ const scales = computed({
       >
       <el-form-item
         label="读取失败时重试次数"
-        v-if="['screenshot', 'ocr', 'locate'].includes(node.type)"
+        v-if="['screenshot', 'ocr', 'smartOcr', 'locate'].includes(node.type)"
       >
         <el-input-number v-model="params.retries" :min="0" :max="5" />
       </el-form-item>

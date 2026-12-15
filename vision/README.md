@@ -20,7 +20,11 @@ Each request uses `{ "protocolVersion": 1, "requestId": "unique-id", "operation"
 
 `ocr` returns accepted text plus every raw item and confidence. `rawText` includes low-confidence results for diagnosis. The worker does not alter punctuation, strip trailing digits, convert failures to zero, or make task decisions. Rust owns all numeric parsing. Empty text stays empty. A screenshot's orientation and resolution must be checked by Rust before acting on returned coordinates.
 
-`shutdown` responds before exiting; closing stdin also exits. The Rust worker pool controls timeouts and cancellations. A worker handles one request at a time and reuses its OCR models.
+`smart_ocr` takes `imagePath` and optional `minConfidence` (default 0.6) and `layout`. It groups upright OCR boxes by row and repeated gaps, looking for one label column and at least one numeric column across two or more rows. Each entry in `tables` has `columns`, `rows` and an optional layout for the next frame. Uncertain values are null. Merged cells must agree across two crop sizes. The worker returns raw strings, confidence and original pixel bounds. Rust resolves the selected fields.
+
+The first read scans the image. For a subsequent read, the worker checks dimensions and a hash of sampled pixels outside the value regions before trying batched recognition on cached regions. Changed surroundings, row labels, numeric format or insufficient confidence cause a fresh scan of the same frame. Animated backgrounds may trigger frequent scans. The response reports `method` as `scan` or `reuse`. The static import of `smart_ocr.py` in `worker.py` lets the existing PyInstaller specification package the module without another model or service.
+
+`shutdown` responds before exiting. Closing stdin also exits. The Rust worker pool controls timeouts and cancellations. A worker handles one request at a time and reuses its OCR models.
 
 ## Validation
 

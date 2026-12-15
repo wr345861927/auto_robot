@@ -305,6 +305,37 @@ pub fn delete_asset(state: State<'_>, id: String) -> Result<()> {
     Ok(())
 }
 #[tauri::command]
+pub async fn list_ocr_templates(state: State<'_>) -> Result<Vec<Value>> {
+    let core = state.inner().clone();
+    blocking(move || core.store.list("ocrTemplate")).await
+}
+#[tauri::command]
+pub async fn save_ocr_template(state: State<'_>, name: String, params: Value) -> Result<Value> {
+    let core = state.inner().clone();
+    blocking(move || {
+        crate::smart_ocr::validate(&params)?;
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 64 {
+            return Err("模板名称需要 1–64 个字符".into());
+        }
+        // 模板只记录选择规则。原始画面、实测值和设备坐标不得随模板复用。
+        let fields: Vec<_> = arr(&params, "bindings")
+            .iter()
+            .map(|v| json!({"label":v["label"],"column":v["column"],"variable":v["variable"],"read":v["read"]}))
+            .collect();
+        let id = util::id();
+        let saved = json!({"schemaVersion":1,"id":id,"name":name,"output":params["output"],
+            "columns":params["columns"],"bindings":fields});
+        core.store.put("ocrTemplate", &id, &saved)?;
+        Ok(saved)
+    }).await
+}
+#[tauri::command]
+pub async fn delete_ocr_template(state: State<'_>, id: String) -> Result<()> {
+    let core = state.inner().clone();
+    blocking(move || core.store.delete("ocrTemplate", &id)).await
+}
+#[tauri::command]
 pub async fn inspect_frame(
     state: State<'_>,
     frame_id: String,

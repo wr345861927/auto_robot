@@ -1,4 +1,6 @@
 import type { NodeDefinition, TaskDefinition } from './types';
+import { smartPaths } from './smartOcr';
+import { validIdentifier } from './types';
 
 /** 为表达式构建器列出汇合后可读取的分支结果。 */
 export function parallelVariablePaths(task: TaskDefinition, saved: TaskDefinition[]): string[] {
@@ -20,7 +22,12 @@ export function parallelVariablePaths(task: TaskDefinition, saved: TaskDefinitio
       };
       const seen = new Set<string>();
       const collect = (node: NodeDefinition) => {
-        if (node.params.output && node.type !== 'parallel') {
+        if (node.type === 'smartOcr') {
+            for (const path of smartPaths(node.params)) {
+                const dot = path.indexOf('.');
+                add(path.slice(0, dot), path.slice(dot));
+            }
+        } else if (node.params.output && node.type !== 'parallel') {
           for (const field of ['found', 'text', 'number', 'score'])
             add(node.params.output, `.${field}`);
         }
@@ -70,8 +77,6 @@ export function parallelErrors(task: TaskDefinition, saved: TaskDefinition[]): s
   const nodes = new Map(task.nodes.map((n) => [n.id, n]));
   const joins = new Set<string>();
   const occupied = new Set<string>();
-  const identifier = (value: unknown) =>
-    typeof value === 'string' && /^[\p{L}_][\p{L}\p{N}_]*$/u.test(value);
   function hasParallel(id: string, seen = new Set<string>()): boolean {
     if (seen.has(id)) return false;
     seen.add(id);
@@ -95,11 +100,11 @@ export function parallelErrors(task: TaskDefinition, saved: TaskDefinition[]): s
     if (join) joins.add(join.id);
     const branches: { id: string; name: string }[] = node.params.branches || [];
     if (branches.length < 2 || branches.length > 4) errors.add('并行执行需要 2–4 条分支。');
-    if (!identifier(node.params.output))
+    if (!validIdentifier(node.params.output))
       errors.add('并行结果变量仅含文字、数字、下划线，且不能以数字开头。');
     if (
       new Set(branches.map((b) => b.name)).size !== branches.length ||
-      branches.some((b) => !identifier(b.name) || b.name === 'error')
+      branches.some((b) => !validIdentifier(b.name) || b.name === 'error')
     )
       errors.add('分支名称须有效且唯一，不能使用 error。');
     if (

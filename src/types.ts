@@ -2,6 +2,7 @@ export type NodeType =
   | 'screenshot'
   | 'match'
   | 'ocr'
+  | 'smartOcr'
   | 'locate'
   | 'click'
   | 'longPress'
@@ -240,6 +241,9 @@ export interface Bootstrap {
   visionError?: string | null;
 }
 export const uid = () => crypto.randomUUID();
+export function validIdentifier(value: unknown): value is string {
+    return typeof value === 'string' && /^[\p{L}_][\p{L}\p{N}_]*$/u.test(value);
+}
 export const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 export const dateText = (value?: string) =>
   value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '—';
@@ -305,6 +309,14 @@ export const nodeMeta: Record<
     description: '读取中英文、数字与百分比',
     defaults: { output: 'ocr', numeric: true, minConfidence: 0.6, defaultValue: '' },
   },
+    smartOcr: {
+        label: '智能识别',
+        group: '感知',
+        color: 'var(--app-info)',
+        icon: 'grid',
+        description: '从列表自动识别行列，一次读取多个字段',
+        defaults: { output: 'table', columns: 0, bindings: [], retries: 0 },
+    },
   locate: {
     label: '控件定位',
     group: '感知',
@@ -443,7 +455,7 @@ export const handlesFor = (type: NodeType, params: Record<string, any> = {}): st
     ? (params.branches || []).map((b: { id: string }) => b.id)
     : type === 'condition'
       ? ['true', 'false', 'error']
-      : ['match', 'ocr', 'locate'].includes(type)
+      : ['match', 'ocr', 'smartOcr', 'locate'].includes(type)
         ? ['success', 'notFound', 'error']
         : type === 'end'
           ? []

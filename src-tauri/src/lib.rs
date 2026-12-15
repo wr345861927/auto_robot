@@ -10,6 +10,7 @@ mod matching;
 mod parallel;
 mod runtime;
 mod schedule;
+mod smart_ocr;
 mod storage;
 mod stream;
 mod util;
@@ -270,6 +271,9 @@ pub fn run() {
             commands::verification_save,
             commands::delete_asset,
             commands::inspect_frame,
+            commands::list_ocr_templates,
+            commands::save_ocr_template,
+            commands::delete_ocr_template,
             commands::save_schedule,
             commands::delete_schedule,
             commands::start_run,

@@ -32,6 +32,7 @@ import ScreenInspector from '../components/ScreenInspector.vue';
 import RunLauncher from '../components/RunLauncher.vue';
 import VariablesEditor from '../components/VariablesEditor.vue';
 import { parallelErrors, regionNodes } from '../parallel';
+import { nextSmartName, smartError } from '../smartOcr';
 interface EditorEdge {
   id: string;
   source: string;
@@ -288,6 +289,9 @@ function addNode(type: NodeType, position?: { x: number; y: number }) {
     params: { ...clone(meta.defaults), freshScreen: true },
     breakpoint: false,
   };
+    if (type === 'smartOcr') {
+        definition.params.output = nextSmartName(serialize());
+    }
   nodes.value.push({ id, type: 'automation', position: definition.position, data: definition });
   if (type === 'parallel') {
     const joinId = uid();
@@ -513,6 +517,12 @@ function localValidate(task: TaskDefinition) {
   if (task.nodes.some((n) => visit(n.id)))
     errors.push('流程不能直接形成环。请使用循环节点执行子流程。');
   task.nodes.forEach((n) => {
+    if (n.type === 'smartOcr') {
+        const problem = smartError(n.params);
+        if (problem) {
+            errors.push(n.label + '：' + problem);
+        }
+    }
     if (n.type === 'loop' && !(n.params.count > 0 || n.params.durationSecs > 0))
       errors.push(`${n.label}：请配置最大次数或秒数。`);
     if (['loop', 'subflow'].includes(n.type) && !n.params.taskId)
@@ -563,6 +573,9 @@ async function control(action: string) {
     );
 }
 function keydown(e: KeyboardEvent) {
+    if ((e.target as HTMLElement).closest('.smart-ocr-dialog')) {
+        return;
+    }
   if ((e.target as HTMLElement).closest('input,textarea,[contenteditable=true]')) return;
   if ((e.ctrlKey || e.metaKey) && e.key === 's') {
     e.preventDefault();
@@ -854,6 +867,7 @@ onUnmounted(() => {
           v-if="selectedNode"
           v-model="selectedNode"
           :task="serialize()"
+          @checkpoint="checkpoint"
           @inspect="inspector = true"
           @remove="removeNode"
           @copy="copyNode"

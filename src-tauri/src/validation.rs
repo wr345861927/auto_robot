@@ -240,6 +240,7 @@ pub fn task_errors(
             "screenshot",
             "match",
             "ocr",
+            "smartOcr",
             "locate",
             "click",
             "longPress",
@@ -320,6 +321,11 @@ pub fn task_errors(
                 errors.push(format!("{}: 循环必须限制次数或时长", s(node, "label")));
             }
         }
+        if kind == "smartOcr" {
+            if let Err(reason) = crate::smart_ocr::validate(p) {
+                errors.push(format!("{}: {reason}", s(node, "label")));
+            }
+        }
         if kind == "ocr"
             && b(p, "numeric")
             && !s(p, "defaultValue").trim().is_empty()
@@ -398,7 +404,7 @@ pub fn task_errors(
         if let Some(source) = nodes.iter().find(|node| s(node, "id") == s(edge, "source")) {
             let allowed: &[&str] = match s(source, "type") {
                 "condition" => &["true", "false", "error"],
-                "match" | "ocr" | "locate" => &["success", "notFound", "error"],
+                "match" | "ocr" | "smartOcr" | "locate" => &["success", "notFound", "error"],
                 "end" => &[],
                 _ => &["success", "error"],
             };
@@ -516,13 +522,14 @@ pub fn closure(task_id: &str, tasks: &HashMap<String, Value>) -> Result<Vec<Stri
     Ok(done.into_iter().collect())
 }
 
+pub(crate) fn identifier(value: &str) -> bool {
+    let mut chars = value.chars();
+    chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
+        && chars.all(|c| c.is_alphanumeric() || c == '_')
+}
+
 /// Validate structured fork/join regions, including calls hidden in subflows.
 pub fn parallel_errors(task: &Value, tasks: &HashMap<String, Value>) -> Vec<String> {
-    fn identifier(value: &str) -> bool {
-        let mut chars = value.chars();
-        chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
-            && chars.all(|c| c.is_alphanumeric() || c == '_')
-    }
     fn calls_parallel(
         id: &str,
         tasks: &HashMap<String, Value>,

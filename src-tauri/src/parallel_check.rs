@@ -54,6 +54,7 @@ fn execute(core: &Core, job: &Job) -> (Result<()>, Value) {
         variables: root["variables"].clone(),
         root,
         locators: HashMap::new(),
+        table_layouts: HashMap::new(),
         writes: HashSet::new(),
         started: Instant::now(),
         key: "main".into(),
