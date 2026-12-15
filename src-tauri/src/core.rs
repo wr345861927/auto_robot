@@ -425,6 +425,8 @@ impl Core {
             );
         }
         let mut request = params.clone();
+        let mut fingerprints = HashMap::new();
+        let mut owners = HashMap::new();
         request["imagePath"] = frame["path"].clone();
         let frame_w = n(frame, "width", 0.0);
         let frame_h = n(frame, "height", 0.0);
@@ -456,26 +458,44 @@ impl Core {
         match kind {
             "match" => {
                 request["operation"] = json!("match_templates");
-                let base: Vec<f64> = params
-                    .get("scales")
-                    .and_then(Value::as_array)
-                    .map(|a| a.iter().filter_map(Value::as_f64).collect())
-                    .unwrap_or_else(|| vec![1.0]);
-                if base.is_empty()
-                    || base.len() > 32
-                    || base
-                        .iter()
-                        .any(|v| !v.is_finite() || !(0.1..=5.0).contains(v))
-                {
-                    return Err("缩放倍数需要 1 至 32 个 0.1 至 5 之间的数字".into());
-                }
+                let options = crate::matching::Options::parse(params)?;
+                let base = &options.scales;
+                request["matchMode"] = json!(options.mode);
                 let mut templates = Vec::new();
-                for id in arr(params, "assetIds") {
-                    let id = id.as_str().ok_or("素材 ID 无效")?;
-                    let asset = match assets {
-                        Some(assets) => assets.get(id).cloned().ok_or("运行素材快照缺失")?,
-                        None => self.store.get("asset", id)?,
-                    };
+                let load = |id: &str| -> Result<Value> {
+                    match assets {
+                        Some(assets) => assets
+                            .get(id)
+                            .cloned()
+                            .ok_or_else(|| "运行素材快照缺失".into()),
+                        None => self.store.get("asset", id),
+                    }
+                };
+                let mut selected = Vec::new();
+                for value in arr(params, "assetIds") {
+                    let id = value.as_str().ok_or("素材 ID 无效")?;
+                    let asset = load(id)?;
+                    let versions = crate::matching::versions(&asset);
+                    selected.push((id.to_string(), asset));
+                    if assets.is_some() || !b(params, "originalOnly") {
+                        for key in versions {
+                            let version = load(&key)?;
+                            if b(&version, "calibrated") {
+                                owners.insert(
+                                    key.clone(),
+                                    (id.to_string(), s(&version, "name").to_string()),
+                                );
+                                selected.push((key, version));
+                            }
+                        }
+                    }
+                }
+                let mut seen = std::collections::HashSet::new();
+                for (key, asset) in selected {
+                    if !seen.insert(key.clone()) {
+                        continue;
+                    }
+                    let id = key.as_str();
                     let rw = n(&asset, "referenceWidth", frame_w);
                     let rh = n(&asset, "referenceHeight", frame_h);
                     if rw <= 0.0 || rh <= 0.0 {
@@ -504,12 +524,37 @@ impl Core {
                     };
                     let rx = n(&viewport, "width", 0.0) / n(&reference, "width", 1.0);
                     let ry = n(&viewport, "height", 0.0) / n(&reference, "height", 1.0);
-                    let scales = if (rx - 1.0).abs() < 0.000001 && (ry - 1.0).abs() < 0.000001 {
-                        base.iter().map(|v| json!({"x":v,"y":v})).collect()
-                    } else {
-                        crate::adaptation::scales_xy(&base, rx, ry)
+                    let mut hint = None;
+                    let scales = match options.mode.as_str() {
+                        "smart" => {
+                            if !s(frame, "serial").is_empty() {
+                                if let Some(digest) = crate::matching::fingerprint(&asset) {
+                                    hint = crate::matching::lookup(
+                                        &self.store,
+                                        id,
+                                        &digest,
+                                        frame,
+                                        &viewport,
+                                    );
+                                    fingerprints.insert(id.to_string(), digest);
+                                }
+                            }
+                            [(1., 1.), (rx, rx), (ry, ry), (rx, ry)]
+                                .into_iter()
+                                .filter(|(x, y)| (0.1..=5.).contains(x) && (0.1..=5.).contains(y))
+                                .map(|(x, y)| json!({"x":x,"y":y}))
+                                .collect()
+                        }
+                        "legacy" => crate::adaptation::scales_xy(base, rx, ry),
+                        "manual" => base.iter().map(|v| json!({"x":v,"y":v})).collect(),
+                        _ => vec![json!({"x":1.0,"y":1.0})],
                     };
-                    templates.push(json!({"id":id,"path":asset["path"],"scalesXY":scales}));
+                    templates.push(json!({
+                        "id":id, "path":asset["path"], "scalesXY":scales, "scaleHint":hint,
+                        "mask": crate::matching::mask(&asset)?,
+                        "stableVerified": b(&asset, "stableVerified") && b(&asset, "calibrated"),
+                        "learnScale": fingerprints.contains_key(id) && geometry.is_none()
+                    }));
                 }
                 if templates.is_empty() {
                     return Err("请至少选择一张匹配素材".into());
@@ -583,7 +628,34 @@ impl Core {
                 result["usedDefault"] = json!(true);
             }
         }
-        if kind == "match" && b(&result, "found") && assets.is_none() {
+        if kind == "match"
+            && b(&result, "found")
+            && b(&result, "learnScale")
+            && n(&result, "score", 0.) >= 0.95
+            && geometry.is_none()
+        {
+            let id = s(&result, "assetId");
+            if let Some(digest) = fingerprints.get(id) {
+                if let Ok(db) = self.store.connection.lock() {
+                    let _ = crate::matching::remember(
+                        &db,
+                        id,
+                        s(frame, "serial"),
+                        digest,
+                        frame,
+                        &result,
+                    );
+                }
+            }
+        }
+        if let Some(object) = result.as_object_mut() {
+            object.remove("learnScale");
+        }
+        if kind == "match"
+            && b(&result, "found")
+            && assets.is_none()
+            && !b(&result, "requiresReview")
+        {
             let id = s(&result, "assetId");
             let mut asset = self.store.get("asset", id)?;
             asset["calibrated"] = json!(true);
@@ -594,8 +666,14 @@ impl Core {
                 asset["referenceWidth"] = json!(n(frame, "width", 0.0) / sx);
                 asset["referenceHeight"] = json!(n(frame, "height", 0.0) / sy);
             }
+            crate::matching::record(&mut asset, &result, false, false);
             asset["verifiedAt"] = json!(util::now());
             self.store.put("asset", id, &asset)?;
+        }
+        if let Some((primary, name)) = owners.get(s(&result, "assetId")) {
+            result["versionId"] = result["assetId"].clone();
+            result["versionName"] = json!(name);
+            result["assetId"] = json!(primary);
         }
         Ok(result)
     }
@@ -724,7 +802,14 @@ impl Core {
     /// Reject manual input while a task owns the device and fence a paused run's
     /// cached screenshot. Callers must already hold the device I/O lock.
     fn ensure_manual_allowed(&self, serial: &str) -> Result<()> {
-        if self.verification.device.lock().map_err(|e| e.to_string())?.as_deref() == Some(serial) {
+        if self
+            .verification
+            .device
+            .lock()
+            .map_err(|e| e.to_string())?
+            .as_deref()
+            == Some(serial)
+        {
             return Err("该设备正在验证素材，请直接在手机上操作".into());
         }
         for run in self.store.list("run")? {

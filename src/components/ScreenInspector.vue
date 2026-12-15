@@ -4,6 +4,8 @@ import { ElMessage } from 'element-plus';
 import { useAppStore, ipc, attempt, native } from '../store';
 import type { Calibration, Frame, Rect, UiNode } from '../types';
 import Icon from './Icon.vue';
+import MatchOptions from './MatchOptions.vue';
+import { currentMatchMode, scaleLabel, type MatchMode } from '../matching';
 const props = withDefaults(
   defineProps<{
     serial: string;
@@ -52,17 +54,11 @@ let touchQueue: { action: string; x: number; y: number }[] = [],
   touchBusy = false,
   touchFailed = false;
 const threshold = ref(0.85),
-  scaleText = ref('1'),
+  matchMode = ref<MatchMode>('smart'),
+  scales = ref<number[]>([1]),
   numeric = ref(true),
   minConfidence = ref(0.6),
   inspecting = ref(false);
-const scales = computed(() =>
-  scaleText.value
-    .split(/[,，]/)
-    .map((value) => value.trim())
-    .filter(Boolean)
-    .map(Number),
-);
 const selectedAssets = computed(() =>
   assetIds.value.flatMap((id) => {
     const asset = app.assets.find((item) => item.id === id);
@@ -96,13 +92,9 @@ const debugError = computed(() => {
     (!(rect.value.width > 0 && rect.value.height > 0) || rect.value.x < 0 || rect.value.y < 0)
   )
     return '请框选有效的识别区域，或清除区域后使用全屏。';
-  if (
-    inspectTab.value === 'match' &&
-    (!scales.value.length ||
-      scales.value.length > 32 ||
-      scales.value.some((value) => !Number.isFinite(value) || value < 0.1 || value > 5))
-  )
-    return '缩放倍数需要 1 至 32 个 0.1 至 5 之间的数字。';
+    if (inspectTab.value === 'match' && !scales.value.length) {
+        return '缩放倍数需要 1 至 32 个 0.1 至 5 之间的数字。';
+    }
   return '';
 });
 function configuredRect() {
@@ -121,7 +113,8 @@ function loadInspectionParams() {
       : [];
   if (props.initialAssetId) expandedPanels.value = ['inspect'];
   threshold.value = typeof params.threshold === 'number' ? params.threshold : 0.85;
-  scaleText.value = Array.isArray(params.scales) ? params.scales.join(', ') : '1';
+    matchMode.value = currentMatchMode(params);
+    scales.value = Array.isArray(params.scales) ? [...params.scales] : [1];
   numeric.value = typeof params.numeric === 'boolean' ? params.numeric : true;
   minConfidence.value = typeof params.minConfidence === 'number' ? params.minConfidence : 0.6;
   rect.value = configuredRect();
@@ -397,6 +390,9 @@ async function inspect() {
           assetIds: [...assetIds.value],
           threshold: threshold.value,
           scales: scales.value,
+          matchMode: matchMode.value,
+          originalOnly: !!props.initialAssetId,
+          requireUnique: props.inspectParams?.requireUnique ?? true,
           roi: rect.value,
           viewportMode: props.viewportMode,
         }
@@ -487,11 +483,10 @@ function selectUi(ui: UiNode) {
           class="device-screen"
           draggable="false"
           alt="Android 当前屏幕"
-          @pointerdown="down"
+          @pointerdown.left="down"
           @pointermove="move"
           @pointerup="up"
           @pointercancel="cancel"
-          @contextmenu.prevent
         />
         <svg
           v-if="result && frame"
@@ -638,18 +633,12 @@ function selectUi(ui: UiNode) {
                 </div>
                 <p v-else class="helper">选择素材后，可在这里预览待匹配的图片。</p>
               </div>
-              <el-form label-position="top" size="small"
-                ><div class="form-two">
-                  <el-form-item label="匹配阈值"
-                    ><el-input-number
-                      v-model="threshold"
-                      :min="0"
-                      :max="1"
-                      :step="0.01"
-                      controls-position="right" /></el-form-item
-                  ><el-form-item label="候选缩放倍数（逗号分隔）"
-                    ><el-input v-model="scaleText" placeholder="0.9, 1, 1.1"
-                  /></el-form-item></div></el-form></el-tab-pane
+                <el-form label-position="top" size="small">
+                    <MatchOptions v-model:mode="matchMode" v-model:scales="scales" :allow-legacy="matchMode === 'legacy'" />
+                    <el-form-item label="匹配阈值">
+                        <el-input-number v-model="threshold" :min="0" :max="1" :step="0.01" controls-position="right" />
+                    </el-form-item>
+                </el-form></el-tab-pane
             ><el-tab-pane label="OCR 文字与数字" name="ocr"
               ><p class="helper">在屏幕上框选识别区域，未框选时识别整个屏幕。</p>
               <el-form label-position="top" size="small"
@@ -704,8 +693,16 @@ function selectUi(ui: UiNode) {
           <div v-if="result" class="inspection-result">
             <span class="tiny-label">识别 / 适配结果（绿色为当前设备位置）</span>
             <div v-if="result.found !== undefined">
-              <b>{{ result.found ? '匹配成功' : '未找到匹配' }}</b> · 分数
-              {{ result.score?.toFixed(4) }}
+                <b>{{ result.found ? '匹配成功' : result.reason === 'needsReview' ? '需复核'
+                    : result.reason === 'ambiguous' ? '位置不唯一' : '未找到匹配' }}</b>
+                · {{ result.support ? '综合分' : '分数' }} {{ result.score?.toFixed(4) }}
+                <p v-if="scaleLabel(result)">{{ scaleLabel(result) }}
+                    <span v-if="result.bounds"> · {{ result.originalWidth }} × {{ result.originalHeight }}
+                        → {{ result.bounds.width }} × {{ result.bounds.height }}</span>
+                </p>
+                <p v-if="result.versionName">外观版本 · {{ result.versionName }}</p>
+                <p v-if="result.support">原图 {{ result.pixelScore?.toFixed(4) }} · {{ result.support }}/16 块一致</p>
+                <p v-if="result.reason === 'needsReview'">请在素材库使用「验证当前页」确认候选位置。</p>
             </div>
             <div v-if="result.text !== undefined">
               <b>{{ result.text || '未识别到文字' }}</b>

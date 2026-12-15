@@ -2,6 +2,7 @@
 //! Only a completed pass can be used as input to a calibration transaction.
 use crate::{
     core::Core,
+    matching::{self, fingerprint},
     util::{self, arr, b, n, s, Result},
     validation,
 };
@@ -9,7 +10,6 @@ use base64::Engine;
 use rusqlite::OptionalExtension;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet},
     fs,
@@ -27,6 +27,7 @@ struct Snapshot {
 }
 
 struct Pass {
+    serial: String,
     folder: PathBuf,
     assets: HashMap<String, Snapshot>,
     status: Mutex<Value>,
@@ -81,15 +82,7 @@ pub struct Selection {
     pass_id: String,
     asset_id: String,
     reviewed: bool,
-}
-
-fn fingerprint(asset: &Value) -> Option<String> {
-    let path = Path::new(s(asset, "path"));
-    if fs::metadata(path).ok()?.len() > 64 * 1024 * 1024 {
-        return None;
-    }
-    let bytes = fs::read(path).ok()?;
-    Some(format!("{:x}", Sha256::digest(bytes)))
+    learn: Option<bool>,
 }
 
 fn black_bar_assets(tasks: &HashMap<String, Value>, scope: Option<&str>) -> HashSet<String> {
@@ -144,7 +137,12 @@ impl Manager {
         ids: Vec<String>,
         single: bool,
         task_id: Option<String>,
+        options: Option<Value>,
     ) -> Result<String> {
+        let options = matching::Options::parse(&options.unwrap_or_default())?;
+        if options.mode == "legacy" {
+            return Err("验证时请使用智能适配或指定倍率".into());
+        }
         if serial.trim().is_empty()
             || serial.starts_with('-')
             || core.exiting.load(Ordering::SeqCst)
@@ -164,7 +162,19 @@ impl Manager {
                 return Err(format!("「{}」已校准，请刷新素材库", s(asset, "name")));
             }
             let digest = fingerprint(asset);
+            let hints = if options.mode == "smart" {
+                matching::hints(
+                    &core.store,
+                    &id,
+                    &serial,
+                    digest.as_deref().unwrap_or_default(),
+                )
+            } else {
+                vec![]
+            };
             manifest.push(json!({
+                "mask":matching::mask(asset)?,
+                "matchMode":options.mode, "scales":options.scales, "scaleHints":hints,
                 "id": id, "path": asset["path"], "digest": digest,
                 "referenceWidth": asset["referenceWidth"], "referenceHeight": asset["referenceHeight"],
                 "referenceViewport": asset["referenceViewport"],
@@ -202,6 +212,7 @@ impl Manager {
         let folder = self.root.join(&id);
         util::mkdir(&folder)?;
         let pass = Arc::new(Pass {
+            serial: serial.clone(),
             folder,
             assets: snapshots,
             status: Mutex::new(json!({"phase":"starting", "results":{}})),
@@ -321,7 +332,7 @@ impl Manager {
                 || !pass.assets.contains_key(key)
                 || arr(result, "boxes").len() != 1
                 || score < 0.85
-                || (score < 0.95 && !selection.reviewed)
+                || ((score < 0.95 || b(result, "requiresReview")) && !selection.reviewed)
                 || approved.contains_key(key)
                 || !result["frame"].is_u64()
                 || n(result, "width", 0.) <= 0.
@@ -333,7 +344,15 @@ impl Manager {
             }
             let result = result.clone();
             drop(status);
-            approved.insert(key.clone(), (pass, result));
+            approved.insert(
+                key.clone(),
+                (
+                    pass,
+                    result,
+                    selection.reviewed,
+                    selection.learn.unwrap_or(false),
+                ),
+            );
         }
         if approved.is_empty() {
             return Err("请勾选要保存的素材".into());
@@ -343,7 +362,7 @@ impl Manager {
         let mut skipped = vec![];
         let mut saved = 0;
         let now = util::now();
-        for (key, (pass, result)) in approved {
+        for (key, (pass, result, reviewed, learn)) in approved {
             let frozen = &pass.assets[&key];
             let body: Option<String> = tx
                 .query_row(
@@ -374,13 +393,18 @@ impl Manager {
                     asset[reference] = json!(n(&result, dimension, 0.) / n(&result, scale, 1.));
                 }
             }
+            matching::record(&mut asset, &result, reviewed, learn);
             asset["calibrated"] = json!(true);
             asset["verifiedAt"] = json!(now);
             tx.execute(
                 "UPDATE documents SET body=?1 WHERE kind='asset' AND id=?2",
-                [asset.to_string(), key],
+                [asset.to_string(), key.clone()],
             )
             .map_err(|e| e.to_string())?;
+            if let Some(digest) = &frozen.digest {
+                matching::remember(&tx, &key, &pass.serial, digest, &result, &result)
+                    .map_err(|e| e.to_string())?;
+            }
             saved += 1;
         }
         tx.commit().map_err(|e| e.to_string())?;

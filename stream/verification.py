@@ -15,6 +15,7 @@ import cv2
 import numpy as np
 
 from matcher import Matcher
+from stability import MotionSamples
 
 MAX_BYTES = 256 * 1024 * 1024
 MAX_SECONDS = 300
@@ -125,6 +126,7 @@ class Session:
         self.times = []
         self.segments = []
         self.evidence = {}
+        self.observations = {}
         self.uses = Counter()
         self.size = None
         self.matcher = None
@@ -257,8 +259,10 @@ class Session:
                     with self.storage:
                         self.bytes -= old.stat().st_size
                         old.unlink()
-            self.update(key, dict(match, time=self.times[index], dense=dense, frame=index,
-                                  width=self.size[0], height=self.size[1]))
+            observation = dict(match, time=self.times[index], dense=dense, frame=index,
+                               width=self.size[0], height=self.size[1])
+            self.observations[key] = observation
+            self.update(key, observation)
 
         self.matcher.match(picture, save)
         self.scanned.add(index)
@@ -322,7 +326,7 @@ class Session:
         if not self.times and not self.cancel.is_set():
             raise RuntimeError("尚未采集到画面，请等预览开始后再结束。")
 
-    def replay(self, indices, dense):
+    def replay(self, indices, dense, collect=None):
         if not indices:
             return
         total = len(indices)
@@ -332,7 +336,7 @@ class Session:
             index = start
             with path.open("rb") as video:
                 while indices and not self.interrupted():
-                    if self.matcher and not self.matcher.pending:
+                    if collect is None and self.matcher and not self.matcher.pending:
                         return
                     header = video.read(HEADER.size)
                     if not header:
@@ -340,12 +344,62 @@ class Session:
                     flags, length = HEADER.unpack(header)
                     for frame in decoder.decode(flags, video.read(length)):
                         if index in indices:
-                            self.inspect(index, frame, dense)
+                            if collect is None:
+                                self.inspect(index, frame, dense)
+                            else:
+                                collect(index, frame)
                             indices.remove(index)
                             self.progress = round(100 * (1 - len(indices) / total))
                         index += 1
         if indices and not self.interrupted():
             raise RuntimeError("录屏解码不完整，请重新采集。")
+
+    def learn_motion(self):
+        if self.interrupted() or len(self.times) < 3:
+            return
+        samples = {}
+        requests = {}
+        for key, item in self.observations.items():
+            if len(item["boxes"]) != 1:
+                continue
+            rect = item["boxes"][0]
+            if min(rect["width"], rect["height"]) < 48:
+                continue
+            index = item["frame"]
+            neighbors = [i for i in (index - 8, index - 4, index - 1, index + 1, index + 4, index + 8)
+                         if 0 <= i < len(self.times) and abs(self.times[i] - self.times[index]) <= 1.6]
+            if len(neighbors) < 2:
+                continue
+            samples[key] = MotionSamples(rect)
+            for i in [index, *neighbors]:
+                requests.setdefault(i, []).append(key)
+        if not requests:
+            return
+        self.phase = "drain"
+
+        def collect(index, frame):
+            if self.interrupted():
+                return
+            gray = cv2.cvtColor(frame.to_ndarray(format="bgr24"), cv2.COLOR_BGR2GRAY)
+            if (frame.width, frame.height) != self.size:
+                gray = cv2.resize(gray, self.size, interpolation=cv2.INTER_LINEAR)
+            for key in requests[index]:
+                bucket = samples[key]
+                if not bucket.samples:
+                    anchor = self.directory / (str(self.evidence[key]) + ".jpg")
+                    pixels = cv2.imdecode(np.frombuffer(anchor.read_bytes(), np.uint8), cv2.IMREAD_GRAYSCALE)
+                    if pixels is None:
+                        continue
+                    bucket.add(pixels, anchor=True)
+                bucket.add(gray)
+
+        # Decode the neighboring frames once, without saving additional screenshots.
+        self.replay(set(requests), False, collect)
+        if not self.interrupted():
+            for key, bucket in samples.items():
+                learned = bucket.result()
+                if learned:
+                    self.update(key, dict(self.observations[key], **learned))
 
     def continuous(self):
         self.capture()
@@ -370,6 +424,7 @@ class Session:
                 self.single()
             else:
                 self.continuous()
+                self.learn_motion()
         finally:
             self.done.set()
             if self.matcher:

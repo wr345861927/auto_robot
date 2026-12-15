@@ -64,6 +64,12 @@ impl Adb {
             let serial = fields[0];
             let state = fields[1];
             let mut device = json!({"serial":serial,"state":state,"model":fields.iter().find_map(|p|p.strip_prefix("model:")).unwrap_or(serial)});
+            if let Some(id) = fields
+                .iter()
+                .find_map(|field| field.strip_prefix("transport_id:"))
+            {
+                device["transportId"] = json!(id);
+            }
             if state == "device" {
                 if let Ok(version) = self.text(
                     Some(serial),

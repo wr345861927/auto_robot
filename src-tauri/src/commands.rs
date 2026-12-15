@@ -25,6 +25,51 @@ pub async fn list_devices(state: State<'_>) -> Result<Vec<Value>> {
     let core = state.inner().clone();
     blocking(move || core.adb().devices()).await
 }
+fn ensure_device_idle(core: &Core, serial: &str) -> Result<()> {
+    if serial.trim().is_empty() {
+        return Err("设备 serial 不能为空".into());
+    }
+    if core
+        .active
+        .lock()
+        .map_err(|e| e.to_string())?
+        .contains(serial)
+    {
+        return Err("该设备有任务运行或排队，请先停止任务".into());
+    }
+    if core
+        .verification
+        .device
+        .lock()
+        .map_err(|e| e.to_string())?
+        .as_deref()
+        == Some(serial)
+    {
+        return Err("该设备正在验证素材，请先结束验证".into());
+    }
+    Ok(())
+}
+#[tauri::command]
+pub async fn reconnect_device(state: State<'_>, serial: String) -> Result<()> {
+    let core = state.inner().clone();
+    blocking(move || {
+        let io = core.io_lock(&serial)?;
+        let _guard = io.lock().map_err(|e| e.to_string())?;
+        ensure_device_idle(&core, &serial)?;
+        let adb = core.adb();
+        adb.text(Some(&serial), &["reconnect"])?;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let expired = || std::time::Instant::now() >= deadline;
+        while !expired() {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            if adb.connected(&serial, expired).unwrap_or(false) {
+                return Ok(());
+            }
+        }
+        Err("设备尚未重新上线，请检查连接和调试授权".into())
+    })
+    .await
+}
 #[tauri::command]
 pub async fn connect_device(state: State<'_>, address: String) -> Result<String> {
     let core = state.inner().clone();
@@ -173,6 +218,11 @@ pub fn save_profile(state: State<'_>, profile: Value) -> Result<()> {
     state.store.put("profile", s(&profile, "serial"), &profile)
 }
 #[tauri::command]
+pub fn delete_profile(state: State<'_>, serial: String) -> Result<()> {
+    ensure_device_idle(&state, &serial)?;
+    state.store.delete("profile", &serial)
+}
+#[tauri::command]
 pub fn save_settings(state: State<'_>, settings: Value) -> Result<()> {
     let fps = n(&settings, "streamFps", 10.0);
     if settings
@@ -229,7 +279,17 @@ pub fn asset_image(state: State<'_>, id: String) -> Result<String> {
     state.asset_image(&id)
 }
 #[tauri::command]
+pub fn save_match_profile(state: State<'_>, id: String, profile: Value) -> Result<()> {
+    crate::matching::save_profile(&state.store, &id, &profile)
+}
+
+#[tauri::command]
 pub fn delete_asset(state: State<'_>, id: String) -> Result<()> {
+    for owner in state.store.list("asset")? {
+        if crate::matching::versions(&owner).contains(&id) {
+            return Err(format!("请先在「{}」中取消此外观版本", s(&owner, "name")));
+        }
+    }
     for task in state.store.list("task")? {
         if arr(&task, "nodes").iter().any(|node| {
             crate::validation::asset_ids(&node["params"])
@@ -358,9 +418,10 @@ pub async fn verification_start(
     ids: Vec<String>,
     single: bool,
     task_id: Option<String>,
+    options: Option<Value>,
 ) -> Result<String> {
     let core = state.inner().clone();
-    blocking(move || core.verification.start(&core, serial, ids, single, task_id)).await
+    blocking(move || core.verification.start(&core, serial, ids, single, task_id, options)).await
 }
 
 #[tauri::command]

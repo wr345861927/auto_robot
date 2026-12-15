@@ -6,6 +6,7 @@ import { useAppStore, ipc, attempt } from '../store';
 import type { AssetDefinition } from '../types';
 import Icon from '../components/Icon.vue';
 import Verification from '../components/verification/Verification.vue';
+import MatchProfile from '../components/MatchProfile.vue';
 import ScreenInspector from '../components/ScreenInspector.vue';
 const app = useAppStore(),
   search = ref(''),
@@ -14,6 +15,7 @@ const app = useAppStore(),
   captureDialog = ref(false),
   captureViewportMode = ref<'screen' | 'blackBars'>('screen'),
   verificationAssetId = ref<string>(),
+  editing = ref<AssetDefinition>(),
   selected = ref<AssetDefinition>(),
   preview = ref(false);
 const filtered = computed(() =>
@@ -154,7 +156,13 @@ async function remove(asset: AssetDefinition) {
                             <strong>{{ asset.name }}</strong>
                         </button>
                     </th>
-                    <td class="asset-dimensions">{{ asset.width }} × {{ asset.height }}</td>
+                    <td class="asset-dimensions">
+                        {{ asset.width }} × {{ asset.height }}
+                        <small v-if="asset.versionIds?.length || asset.learnedMask || asset.manualMask?.includes('0')" class="asset-reference">
+                            {{ [asset.versionIds?.length ? (asset.versionIds.length + 1) + ' 个外观' : '',
+                                asset.learnedMask || asset.manualMask?.includes('0') ? '有蒙版' : ''].filter(Boolean).join(' · ') }}
+                        </small>
+                    </td>
                     <td>
                         <span class="asset-status" :class="asset.calibrated ? 'ready' : 'pending'">
                             <span class="status-dot" :class="asset.calibrated ? 'good' : 'warning'" />
@@ -164,10 +172,14 @@ async function remove(asset: AssetDefinition) {
                             v-if="asset.calibrated && asset.referenceWidth && asset.referenceHeight"
                             class="asset-reference"
                         >
-                            参考尺寸 {{ asset.referenceWidth }} × {{ asset.referenceHeight }}
+                            参考尺寸 {{ Math.round(asset.referenceWidth) }} × {{ Math.round(asset.referenceHeight) }}
                         </small>
                     </td>
                     <td>
+                        <button type="button" class="icon-button" :aria-label="'匹配设置 ' + asset.name"
+                            title="匹配设置 · 蒙版和外观版本" @click="editing = asset">
+                            <Icon name="settings" :size="17" />
+                        </button>
                         <button
                             type="button"
                             class="icon-button asset-delete"
@@ -189,12 +201,13 @@ async function remove(asset: AssetDefinition) {
             </div>
         </div>
     </section>
+    <MatchProfile v-if="editing" :asset="editing" :images="images" @close="editing = undefined" />
   <div class="hint-panel">
     <Icon name="target" />
     <div>
       <b>先验证，再运行</b>
       <p>
-        用「验证当前页」检查一张截图，或用「自动验证」连续采集多个页面。批量结果需勾选并保存后才生效。单张素材仍可在截图调试中验证，跨设备验证会保留原始参考尺寸。
+        用「验证当前页」检查一张截图，或用「自动验证」连续采集。通过齿轮设置可忽略动态区域，关联已验证的其他外观。每个版本独立验证，分块匹配需人工复核。
       </p>
     </div>
   </div>

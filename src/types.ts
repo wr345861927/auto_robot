@@ -96,6 +96,23 @@ export interface AssetDefinition {
   width: number;
   /** 素材图片高度。 */
   height: number;
+    versionIds?: string[];
+    manualMask?: string;
+    learnedMask?: string;
+    sampleCount?: number;
+    profileRevision?: string;
+    stableVerified?: boolean;
+    matchHistory?: Array<{
+        at: string;
+        scaleX: number;
+        scaleY: number;
+        method: string;
+        reviewed: boolean;
+        score: number;
+        pixelScore?: number;
+        support?: number;
+        inliers?: number;
+    }>;
   /** 是否已成功验证图片匹配。 */
   calibrated: boolean;
   /** 素材原始截图的参考宽度。 */
@@ -112,12 +129,13 @@ export interface AssetDefinition {
   importedAt?: string;
 }
 export interface DeviceInfo {
-  serial: string;
-  state: string;
-  model: string;
-  androidVersion?: string;
-  width?: number;
-  height?: number;
+    serial: string;
+    transportId?: string;
+    state: string;
+    model: string;
+    androidVersion?: string;
+    width?: number;
+    height?: number;
 }
 export interface DeviceProfile {
   schemaVersion?: 1;
@@ -272,6 +290,7 @@ export const nodeMeta: Record<
     defaults: {
       assetIds: [],
       threshold: 0.85,
+      matchMode: 'smart',
       scales: [1],
       output: 'match',
       timeoutMs: 10000,

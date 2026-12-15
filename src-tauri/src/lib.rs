@@ -6,6 +6,7 @@ mod commands;
 mod core;
 mod diagnostics;
 mod expression;
+mod matching;
 mod parallel;
 mod runtime;
 mod schedule;
@@ -244,6 +245,7 @@ pub fn run() {
             commands::bootstrap,
             commands::list_devices,
             commands::connect_device,
+            commands::reconnect_device,
             commands::pair_device,
             commands::disconnect_device,
             commands::capture_screen,
@@ -254,10 +256,12 @@ pub fn run() {
             commands::delete_task,
             commands::validate_task,
             commands::save_profile,
+            commands::delete_profile,
             commands::save_settings,
             commands::crop_asset,
             commands::import_asset,
             commands::asset_image,
+            commands::save_match_profile,
             commands::verification_preview,
             commands::verification_start,
             commands::verification_status,

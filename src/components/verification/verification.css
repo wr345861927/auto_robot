@@ -256,7 +256,7 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
-    padding: 26px 28px 22px;
+    padding: 18px 24px;
     overflow-y: auto;
 }
 .asset-verification .mode-options {
@@ -290,7 +290,7 @@
     line-height: 1.65;
 }
 .asset-verification .field {
-    margin-top: 20px;
+    margin-top: 12px;
 }
 .asset-verification .field label {
     display: flex;
@@ -310,7 +310,7 @@
 .asset-verification .scope-preview {
     display: flex;
     gap: 8px;
-    margin: 14px 0 20px;
+    margin: 10px 0 12px;
 }
 .asset-verification .crop-holder,
 .asset-verification .more-assets {
@@ -669,7 +669,7 @@
     font-size: 12px;
 }
 .asset-verification .meta > div {
-    min-height: 29px;
+    min-height: 24px;
 }
 .asset-verification .meta dt {
     color: var(--app-muted);

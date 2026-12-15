@@ -66,7 +66,8 @@ export const useAppStore = defineStore('app', () => {
   );
   let timer: ReturnType<typeof setInterval> | undefined;
   const listeners: UnlistenFn[] = [];
-  let polling = false;
+    let polling: Promise<void> | undefined;
+    const hiddenConnections = new Map<string, string | undefined>();
   async function refresh() {
     if (!native) return;
     const data = await ipc<Bootstrap>('bootstrap');
@@ -80,29 +81,73 @@ export const useAppStore = defineStore('app', () => {
     visionReady.value = data.visionReady;
     visionError.value = data.visionError || '';
   }
-  async function refreshDevices() {
-    if (!native || polling) return;
-    polling = true;
-    try {
-      devices.value = await ipc<DeviceInfo[]>('list_devices');
-      for (const device of connected.value) {
-        if (profiles.value.some((p) => p.serial === device.serial)) continue;
-        const profile: DeviceProfile = {
-          schemaVersion: 1,
-          serial: device.serial,
-          name: device.model || device.serial,
-        };
-        await ipc('save_profile', { profile });
-        if (!profiles.value.some((p) => p.serial === device.serial)) profiles.value.push(profile);
-      }
-      connectionError.value = '';
-      if (!selectedSerial.value) selectedSerial.value = connected.value[0]?.serial || '';
-    } catch (e) {
-      connectionError.value = String(e);
-    } finally {
-      polling = false;
+    async function loadDevices() {
+        const detected = await ipc<DeviceInfo[]>('list_devices');
+        // 只隐藏被删除时的那次连接。两次轮询之间拔插设备也会产生新的 transport ID。
+        for (const [serial, transportId] of hiddenConnections) {
+            const device = detected.find((item) => item.serial === serial);
+            if (!device || device.transportId !== transportId) {
+                hiddenConnections.delete(serial);
+            }
+        }
+        devices.value = detected.filter((device) => !hiddenConnections.has(device.serial));
+        for (const device of connected.value) {
+            if (profiles.value.some((profile) => profile.serial === device.serial)) {
+                continue;
+            }
+            const profile: DeviceProfile = {
+                schemaVersion: 1,
+                serial: device.serial,
+                name: device.model || device.serial,
+            };
+            await ipc('save_profile', { profile });
+            if (!profiles.value.some((item) => item.serial === device.serial)) {
+                profiles.value.push(profile);
+            }
+        }
+        connectionError.value = '';
+        if (!selectedSerial.value) {
+            selectedSerial.value = connected.value[0]?.serial || '';
+        }
     }
-  }
+    function refreshDevices() {
+        if (!native || polling) {
+            return polling;
+        }
+        polling = loadDevices()
+            .catch((error) => {
+                connectionError.value = String(error);
+            })
+            .finally(() => {
+                polling = undefined;
+            });
+        return polling;
+    }
+    async function selectConnectedDevice(serial: string) {
+        await polling;
+        hiddenConnections.delete(serial);
+        await refreshDevices();
+        if (connectionError.value) {
+            throw new Error(connectionError.value);
+        }
+        if (!connected.value.some((device) => device.serial === serial)) {
+            throw new Error('设备尚未连接成功，请检查连接地址、设备网络及调试授权。无线端口变化时请重新添加地址。');
+        }
+        selectedSerial.value = serial;
+    }
+    async function deleteDevice(serial: string) {
+        await polling;
+        await ipc('delete_profile', { serial });
+        const device = devices.value.find((item) => item.serial === serial);
+        if (device) {
+            hiddenConnections.set(serial, device.transportId);
+        }
+        profiles.value = profiles.value.filter((profile) => profile.serial !== serial);
+        devices.value = devices.value.filter((device) => device.serial !== serial);
+        if (selectedSerial.value === serial) {
+            selectedSerial.value = connected.value[0]?.serial || '';
+        }
+    }
   async function init() {
     loading.value = true;
     try {
@@ -182,6 +227,8 @@ export const useAppStore = defineStore('app', () => {
     running,
     refresh,
     refreshDevices,
+    selectConnectedDevice,
+    deleteDevice,
     init,
     dispose,
     saveTask,

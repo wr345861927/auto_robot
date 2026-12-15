@@ -44,8 +44,19 @@ export function referencedAssets(
     for (const node of task.nodes) {
       for (const id of nodeAssetIds(node.params)) {
         const asset = assets.find((a) => a.id === id);
-        if (asset) found.set(asset.id, asset);
-        else missing += 1;
+        if (asset) {
+            found.set(asset.id, asset);
+            for (const key of asset.versionIds ?? []) {
+                const version = assets.find(item => item.id === key);
+                if (version) {
+                    found.set(key, version);
+                } else {
+                    missing += 1;
+                }
+            }
+        } else {
+            missing += 1;
+        }
       }
       if (['subflow', 'loop'].includes(node.type)) {
         const child = tasks.find((t) => t.id === node.params.taskId);

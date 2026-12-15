@@ -681,6 +681,19 @@ p {
     display: flex;
     color: var(--app-accent);
 }
+.device-menu.el-dropdown-menu {
+    min-width: 120px;
+    padding: 4px;
+}
+.device-menu .el-dropdown-menu__item {
+    gap: 9px;
+    padding: 7px 12px;
+    border-radius: 5px;
+}
+.device-menu .device-delete:not(.is-disabled) {
+    color: var(--app-danger);
+    --el-dropdown-menuItem-hover-fill: var(--app-danger-soft);
+}
 .screen-toolbar {
     display: flex;
     flex-wrap: wrap;
@@ -1291,7 +1304,7 @@ p {
     width: 185px;
 }
 .asset-col-actions {
-    width: 82px;
+    width: 112px;
 }
 .asset-identity {
     display: flex;

@@ -240,7 +240,7 @@ pub fn start(core: &Arc<Core>, task_id: &str, serial: &str, step: bool) -> Resul
             return Err(format!("{}: {}", s(task, "name"), errors.join("；")));
         }
         for node in arr(task, "nodes") {
-            asset_ids.extend(validation::asset_ids(&node["params"]));
+            asset_ids.extend(validation::expanded_ids(&node["params"], &all_assets));
         }
         tasks.insert(id, task.clone());
     }

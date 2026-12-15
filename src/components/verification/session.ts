@@ -1,12 +1,24 @@
 import { computed, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import type { MatchMode, ScaleInfo } from '../../matching';
 import { referencedAssets } from '../../calibration';
 import { ipc, useAppStore } from '../../store';
 import type { AssetDefinition, Rect } from '../../types';
 
 type Phase = 'library' | 'setup' | 'starting' | 'live' | 'paused' | 'snapshot' | 'drain' | 'scan' | 'review';
 type Mode = 'single' | 'continuous';
-interface Match {
+interface Detail extends ScaleInfo {
+    requiresReview?: boolean;
+    pixelScore?: number;
+    weightedScore?: number;
+    support?: number;
+    inliers?: number;
+    edgeScore?: number;
+    dynamicCells?: number;
+    sampleCount?: number;
+    learnedMask?: string;
+}
+interface Match extends Detail {
     boxes?: Rect[];
     time?: number;
     score?: number;
@@ -34,6 +46,8 @@ interface Progress {
     results?: Record<string, Match>;
 }
 export interface Row extends AssetDefinition {
+    detail: Detail;
+    learn: boolean;
     phase: 'search' | 'hit' | 'check';
     score: number;
     chosen: boolean;
@@ -88,9 +102,10 @@ export function status(row: Row) {
 function observation(asset: AssetDefinition, passId: string, round: number, match: Match = {}): Row {
     const score = match.score ?? 0;
     const boxes = match.boxes ?? [];
-    const hit = score >= 0.95 && boxes.length === 1;
+    const hit = score >= 0.95 && boxes.length === 1 && !match.requiresReview;
     return {
         ...asset, score, boxes, round, passId, other: boxes.length > 1,
+        detail: match, learn: !!match.learnedMask,
         phase: hit ? 'hit' : boxes.length ? 'check' : 'search',
         chosen: hit, reviewed: false, skipped: false, time: match.time ?? 0,
         frameWidth: match.width ?? 0, frameHeight: match.height ?? 0,
@@ -119,6 +134,8 @@ export function useVerification(props: { filtered: AssetDefinition[] }) {
     const app = useAppStore();
     const phase = ref<Phase>('library');
     const mode = ref<Mode>('continuous');
+    const matchMode = ref<MatchMode>('smart');
+    const scales = ref([1]);
     const device = ref('');
     const range = ref('all');
     const taskId = ref<string>();
@@ -224,6 +241,8 @@ export function useVerification(props: { filtered: AssetDefinition[] }) {
         } else {
             device.value = deviceNames.value[app.selectedSerial] ? app.selectedSerial : app.connected[0]?.serial ?? '';
             round.value = 0;
+            matchMode.value = 'smart';
+            scales.value = [1];
             taskId.value = undefined;
         }
         mode.value = kind;
@@ -349,6 +368,7 @@ export function useVerification(props: { filtered: AssetDefinition[] }) {
             for (const row of work.value) {
                 const match = result.results?.[row.id];
                 if (match && ((match.score ?? 0) !== row.score || match.error !== row.error
+                    || match.learnedMask !== row.detail.learnedMask || match.requiresReview !== row.detail.requiresReview
                     || (match.boxes?.length ?? 0) !== row.boxes.length)) {
                     Object.assign(row, observation(row, id, round.value + 1, match));
                     if (row.boxes.length) {
@@ -371,7 +391,7 @@ export function useVerification(props: { filtered: AssetDefinition[] }) {
     }
 
     async function start() {
-        if (busy.value || !targets.value.length || !online.value || occupied.value) {
+        if (busy.value || !targets.value.length || !online.value || occupied.value || !scales.value.length) {
             return;
         }
         const version = ++revision;
@@ -387,6 +407,7 @@ export function useVerification(props: { filtered: AssetDefinition[] }) {
             const id = await ipc<string>('verification_start', {
                 serial: device.value, ids: work.value.map(row => row.id),
                 single: mode.value === 'single', taskId: taskId.value ?? null,
+                options: { matchMode: matchMode.value, scales: scales.value },
             });
             if (revision !== version) {
                 await release(id);
@@ -419,7 +440,7 @@ export function useVerification(props: { filtered: AssetDefinition[] }) {
         try {
             const result = await ipc<{ saved: number; skipped: string[] }>('verification_save', {
                 selections: chosen.value.map(row => ({
-                    assetId: row.id, passId: row.passId, reviewed: row.reviewed,
+                    assetId: row.id, passId: row.passId, reviewed: row.reviewed, learn: row.learn,
                 })),
             });
             dispose();
@@ -437,7 +458,7 @@ export function useVerification(props: { filtered: AssetDefinition[] }) {
     }
 
     return {
-        library, pending, phase, mode, device, deviceNames, range, scopes, targets, queued, waiting, chosen,
+        library, pending, phase, mode, matchMode, scales, device, deviceNames, range, scopes, targets, queued, waiting, chosen,
         found, todo, failures, count, looking, fromReview, round, elapsed, size, kept, recent, summary, stats, busy,
         warning, online, occupied, previewing, saving, setup, start, action, supplement, discard, save, preview,
     };

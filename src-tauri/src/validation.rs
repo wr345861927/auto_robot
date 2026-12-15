@@ -42,6 +42,20 @@ pub fn asset_ids(params: &Value) -> Vec<String> {
     }
     ids
 }
+pub fn expanded_ids(params: &Value, assets: &HashMap<String, Value>) -> Vec<String> {
+    let mut ids = asset_ids(params);
+    for root in ids.clone() {
+        if let Some(asset) = assets.get(&root) {
+            for version in crate::matching::versions(asset) {
+                if !ids.contains(&version) {
+                    ids.push(version);
+                }
+            }
+        }
+    }
+    ids
+}
+
 /// 新分享包必须在制作端准备完整；旧任务本地运行不强制迁移。
 pub fn portable_errors(
     root_id: &str,
@@ -146,7 +160,7 @@ pub fn portable_errors(
                     "{label}：锚点参考尺寸与根任务不一致，请制作方重新记录"
                 ));
             }
-            for id in asset_ids(p) {
+            for id in expanded_ids(p, assets) {
                 let Some(asset) = assets.get(&id) else {
                     continue;
                 };
@@ -283,7 +297,7 @@ pub fn task_errors(
                 }
             }
         }
-        for id in asset_ids(p) {
+        for id in expanded_ids(p, assets) {
             if !assets.contains_key(&id) {
                 errors.push(format!("{}: 引用素材不存在", s(node, "label")));
             }
@@ -320,17 +334,11 @@ pub fn task_errors(
             errors.push("唯一目标检查必须为布尔值".into());
         }
         if kind == "match" {
-            if let Some(scales) = p.get("scales") {
-                if !scales.as_array().is_some_and(|a| {
-                    !a.is_empty()
-                        && a.len() <= 32
-                        && a.iter().all(|v| {
-                            v.as_f64()
-                                .is_some_and(|n| n.is_finite() && (0.1..=5.0).contains(&n))
-                        })
-                }) {
-                    errors.push("缩放倍数需要 1 至 32 个 0.1 至 5 之间的数字".into());
-                }
+            if expanded_ids(p, assets).len() > 64 {
+                errors.push("单次匹配含外观版本最多选择 64 个素材".into());
+            }
+            if let Err(message) = crate::matching::Options::parse(p) {
+                errors.push(message);
             }
             if !p["assetIds"].is_array() {
                 errors.push("assetIds 必须为数组".into());

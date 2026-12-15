@@ -35,6 +35,7 @@ impl Store {
             return Err("数据库版本高于当前应用支持的版本，请使用较新版本的 Auto Robot".into());
         }
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS documents(kind TEXT NOT NULL,id TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(kind,id)); CREATE TABLE IF NOT EXISTS logs(id TEXT PRIMARY KEY,run_id TEXT NOT NULL,at TEXT NOT NULL,body TEXT NOT NULL); CREATE INDEX IF NOT EXISTS logs_run ON logs(run_id,at);").map_err(|e|e.to_string())?;
+        crate::matching::initialize(&conn).map_err(|e| e.to_string())?;
         conn.pragma_update(None, "user_version", 1)
             .map_err(|e| e.to_string())?;
         Ok(Self {

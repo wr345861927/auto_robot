@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import { classify, scoreOf, stamp, status, type Row } from './session';
+import { scaleLabel } from '../../matching';
 import { ipc } from '../../store';
 import Icon from '../Icon.vue';
 import Scene from './Scene.vue';
@@ -73,7 +74,7 @@ const description = computed(() => {
     }
     if (!found.value) {
         if (row.score) {
-            return '最佳分数低于 85%。建议等动画结束后，在目标页面停留一会儿再补采。';
+            return '最佳分数低于 85%。请在目标页面多停留一会儿，或在匹配设置中涂抹需要忽略的位置。';
         }
         return '已采集画面中未发现这个素材。打开对应页面后，可以单独补采。';
     }
@@ -85,6 +86,9 @@ const description = computed(() => {
     }
     if (row.reviewed) {
         return '已人工确认。保存后会将该素材标记为已校准。';
+    }
+    if (row.detail.requiresReview) {
+        return '综合匹配需要人工复核。确认是同一目标后，任务才能使用该素材的分块匹配结果。';
     }
     if (row.phase === 'check') {
         return '分数未达到 95%。请核对原素材与框选位置，确认是同一个目标再加入勾选。';
@@ -202,7 +206,7 @@ watch([search, current], () => {
                         <div class="compare">
                             <div>
                                 <div class="swatch"><AssetCrop :item="active" :size="62" :width="92" /></div>
-                                <span>原素材</span>
+                                <span>原图 {{ active.width }} × {{ active.height }}</span>
                             </div>
                             <Icon name="arrow" :size="15" />
                             <div>
@@ -213,14 +217,23 @@ watch([search, current], () => {
                                         <rect v-bind="position" stroke="#30c28c" vector-effect="non-scaling-stroke" fill="none" />
                                     </svg>
                                 </div>
-                                <span>匹配区域</span>
+                                <span v-if="position">命中 {{ position.width }} × {{ position.height }}</span>
                             </div>
                         </div>
                         <dl class="meta">
-                            <div><dt>匹配分数</dt><dd class="value" :class="classify(active)">{{ scoreOf(active) }}</dd></div>
+                            <div><dt>{{ active.detail.requiresReview ? '综合分数' : '原图分数' }}</dt><dd class="value" :class="classify(active)">{{ scoreOf(active) }}</dd></div>
+                            <div v-if="active.detail.support">
+                                <dt>原图 / 分块</dt>
+                                <dd>{{ ((active.detail.pixelScore ?? 0) * 100).toFixed(1) }}% · {{ active.detail.support }}/16 块</dd>
+                            </div>
+                            <div><dt>匹配方式</dt><dd>{{ scaleLabel(active.detail) }}</dd></div>
+                            <div v-if="active.detail.inliers"><dt>特征定位</dt><dd>{{ active.detail.inliers }} 个一致点</dd></div>
                             <div><dt>命中画面</dt><dd>{{ round > 1 ? '第 ' + active.round + ' 轮 · ' : '' }}{{ stamp(active.time) }}{{ active.dense ? ' · 补扫' : '' }}</dd></div>
                             <div><dt>设备坐标</dt><dd>{{ active.other ? active.boxes.length + (active.boxes.length === 8 ? '+' : '') + ' 处相似位置' : box }}</dd></div>
                         </dl>
+                        <el-checkbox v-if="active.detail.learnedMask && !active.other" v-model="active.learn">
+                            保存动态蒙版 · {{ active.detail.sampleCount }} 帧 · {{ active.detail.dynamicCells }} 格变化
+                        </el-checkbox>
                         <div class="decision" :class="classify(active)"><p>{{ description }}</p></div>
                         <div class="decision-actions">
                             <template v-if="classify(active) === 'check'">
@@ -239,6 +252,7 @@ watch([search, current], () => {
                 <div v-else class="missing-detail">
                     <div class="swatch"><AssetCrop :item="active" :size="84" :width="144" /></div>
                     <h3>{{ active.error ? '无法验证' : active.score ? '最佳分数 ' + scoreOf(active) : '本次未找到' }}</h3>
+                    <p v-if="scaleLabel(active.detail)">最佳候选 · {{ scaleLabel(active.detail) }}</p>
                     <p>{{ description }}</p>
                     <el-button plain type="primary" @click="emit('supplement', [active])"><Icon name="refresh" :size="15" />单独补采</el-button>
                 </div>

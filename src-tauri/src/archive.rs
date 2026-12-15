@@ -15,6 +15,8 @@ use zip::{write::SimpleFileOptions, ZipArchive, ZipWriter};
 fn strip_local_fields(asset: &mut Value) {
     if let Some(object) = asset.as_object_mut() {
         object.remove("importedAt");
+        object.remove("matchHistory");
+        object.remove("profileRevision");
     }
 }
 /// 参考分辨率必须为正的有限数值，且不超过截图尺寸上限。
@@ -47,7 +49,7 @@ pub fn export(core: &Core, task_id: &str, path: &Path) -> Result<()> {
     for id in closure {
         let task = tasks.get(&id).unwrap();
         for node in arr(task, "nodes") {
-            ids.extend(validation::asset_ids(&node["params"]));
+            ids.extend(validation::expanded_ids(&node["params"], &assets));
         }
         let mut copy = task.clone();
         copy["capturePolicy"] = crate::runtime::resolve_capture_policy(task, &settings)?;
@@ -237,10 +239,34 @@ pub fn import(core: &Core, path: &Path) -> Result<Value> {
                 }
                 pending += 1;
             }
+            crate::matching::mask(&asset)?;
+            if let Some(values) = asset.get_mut("versionIds") {
+                let versions = values.as_array_mut().ok_or("素材外观列表格式无效")?;
+                if versions.len() > 5 {
+                    return Err("素材外观版本过多".into());
+                }
+                let mut seen = HashSet::new();
+                for version in versions {
+                    let remapped = asset_ids
+                        .get(version.as_str().ok_or("外观版本格式无效")?)
+                        .ok_or("任务包缺少关联的素材版本")?;
+                    if remapped == &id || !seen.insert(remapped) {
+                        return Err("素材不能关联自身或重复版本".into());
+                    }
+                    *version = json!(remapped);
+                }
+            }
             strip_local_fields(&mut asset);
             asset["importedAt"] = json!(util::now());
             imported_assets.push(asset.clone());
             assets.insert(id, asset);
+        }
+        for asset in assets.values() {
+            for version in crate::matching::versions(asset) {
+                if !crate::matching::versions(&assets[&version]).is_empty() {
+                    return Err("任务包包含嵌套外观版本".into());
+                }
+            }
         }
         let mut tasks = HashMap::new();
         let mut imported = Vec::new();

@@ -5,6 +5,8 @@ import { effectiveCapturePolicy, nodeMeta } from '../types';
 import type { NodeDefinition, TaskDefinition } from '../types';
 import ExpressionBuilder from './ExpressionBuilder.vue';
 import Icon from './Icon.vue';
+import MatchOptions from './MatchOptions.vue';
+import { currentMatchMode, type MatchMode } from '../matching';
 import AdaptationEditor from './AdaptationEditor.vue';
 import { parallelVariablePaths } from '../parallel';
 const node = defineModel<NodeDefinition>({ required: true });
@@ -72,14 +74,17 @@ const useCoords = computed({
     }
   },
 });
+const matchMode = computed({
+    get: () => currentMatchMode(params.value),
+    set: (value: MatchMode) => {
+        params.value.matchMode = value;
+    },
+});
 const scales = computed({
-  get: () => ((params.value.scales as number[]) || [1]).join(', '),
-  set: (value: string) => {
-    params.value.scales = value
-      .split(',')
-      .map(Number)
-      .filter((n) => n > 0 && Number.isFinite(n));
-  },
+    get: () => params.value.scales ?? [1],
+    set: (values: number[]) => {
+        params.value.scales = values;
+    },
 });
 </script>
 <template>
@@ -150,9 +155,8 @@ const scales = computed({
           ><el-checkbox v-model="params.requireUnique"
             >发现多个相似目标时不继续</el-checkbox
           ></el-form-item
-        ><el-form-item label="候选缩放倍数（逗号分隔）"
-          ><el-input v-model="scales" placeholder="0.9, 1, 1.1"
-        /></el-form-item>
+        >
+        <MatchOptions :key="node.id" v-model:mode="matchMode" v-model:scales="scales" :allow-legacy="matchMode === 'legacy'" />
         <div class="form-two">
           <el-form-item label="匹配超时 / ms"
             ><el-input-number

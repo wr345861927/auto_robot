@@ -2,6 +2,7 @@
 import { computed, provide, ref, watch } from 'vue';
 import type { AssetDefinition } from '../../types';
 import Icon from '../Icon.vue';
+import MatchOptions from '../MatchOptions.vue';
 import Review from './Review.vue';
 import AssetCrop from './AssetCrop.vue';
 import Scene from './Scene.vue';
@@ -11,7 +12,7 @@ import './verification.css';
 const props = defineProps<{ filtered: AssetDefinition[]; images: Record<string, string> }>();
 provide('verificationImages', () => props.images);
 const {
-    library, pending, phase, mode, device, deviceNames, range, scopes, targets, queued, waiting, chosen,
+    library, pending, phase, mode, matchMode, scales, device, deviceNames, range, scopes, targets, queued, waiting, chosen,
     found, todo, failures, count, looking, fromReview, round, elapsed, size, kept, recent, summary, stats, busy,
     warning, online, occupied, previewing, saving, setup, start, action, supplement, discard, save, preview,
 } = useVerification(props);
@@ -176,6 +177,7 @@ watch(phase, () => {
                     <button v-if="targets.length > 7" class="more-assets" aria-label="查看本轮全部素材"
                         @click="showTargets">+{{ targets.length - 7 }}</button>
                 </div>
+                <MatchOptions v-model:mode="matchMode" v-model:scales="scales" />
                 <div class="rule-box">
                     <Icon name="info" :size="17" />
                     <div>
@@ -240,7 +242,7 @@ watch(phase, () => {
             <template v-if="isSetup">
                 <span class="footer-caption">{{ single ? '仅在本机处理截图' : '本地临时录屏 · 无音频 · 最长 5 分钟 / 256 MB' }}</span>
                 <el-button @click="discard">{{ fromReview ? '返回结果' : '取消' }}</el-button>
-                <el-button type="primary" :disabled="!targets.length || !online || occupied || previewing" @click="start">
+                <el-button type="primary" :disabled="!targets.length || !online || occupied || previewing || !scales.length" @click="start">
                     <Icon :name="single ? 'target' : 'play'" :size="15" />{{ single ? '验证当前页' : '开始验证' }}（{{ targets.length }}）
                 </el-button>
             </template>

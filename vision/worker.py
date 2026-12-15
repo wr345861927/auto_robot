@@ -31,8 +31,10 @@ with contextlib.redirect_stdout(sys.stderr):
     import numpy as np
 
 if __package__:
+    from .scale_search import Frame, Pattern
     from .template_matching import content_bounds, distinct, peaks, scaled_template
 else:
+    from scale_search import Frame, Pattern
     from template_matching import content_bounds, distinct, peaks, scaled_template
 
 cv2.setNumThreads(1)
@@ -165,6 +167,8 @@ class VisionWorker:
         candidates = []
         best = {"found": False, "score": 0.0}
         matching_version = 2
+        mode = request.get("matchMode")
+        frame = Frame(source)
         for template in templates:
             if not isinstance(template, dict) or not isinstance(template.get("id"), str):
                 raise ValueError("Each template requires an id and a local path")
@@ -188,6 +192,39 @@ class VisionWorker:
                 values = [finite_number(value, "scale", 0.1, 5) for value in values]
                 scales = [(value, value) for value in values]
             original = cv2.cvtColor(read_image(template.get("path")), cv2.COLOR_BGR2GRAY)
+            if mode and mode != "legacy":
+                pattern = Pattern(original, template["id"], mode, template.get("mask"), template.get("stableVerified"))
+                hint = template.get("scaleHint")
+                if hint:
+                    hint = {"x": finite_number(hint.get("x"), "hintX", 0.1, 5),
+                            "y": finite_number(hint.get("y"), "hintY", 0.1, 5)}
+                learn = mode == "smart" and template.get("learnScale") and not hint
+                verify_position = unique or learn or template.get("stableVerified")
+                winner, alternatives = pattern.search(frame, scales, threshold, 2 if verify_position else 1, hint)
+                if mode == "smart" and template.get("learnScale") and winner.get("method") != "cached" and not winner.get("requiresReview"):
+                    if hint and not unique and winner["score"] >= 0.95:
+                        winner, alternatives = pattern.search(frame, scales, threshold, 2, hint)
+                    if alternatives and all(not distinct(winner["bounds"], alt["bounds"]) for alt in alternatives):
+                        winner["learnScale"] = True
+                if "bounds" not in winner:
+                    continue
+                for item in alternatives or [winner]:
+                    item["assetId"] = template["id"]
+                    item["bounds"]["x"] += offset_x
+                    item["bounds"]["y"] += offset_y
+                    item["found"] = item["score"] >= threshold
+                    if item.get("requiresReview"):
+                        if not template.get("stableVerified"):
+                            item.update(found=False, reason="needsReview")
+                        elif len(alternatives) > 1:
+                            item.update(found=False, reason="ambiguous")
+                    if item["scaleX"] == item["scaleY"]:
+                        item["scale"] = item["scaleX"]
+                    if (item["found"], item["score"]) > (best["found"], best["score"]):
+                        best = item
+                    if item["found"]:
+                        candidates.append(item)
+                continue
             checked = set()
             local_best = {"score": 0.0, "scaleX": scales[0][0], "scaleY": scales[0][1]}
             def inspect(scale_x, scale_y):
@@ -220,7 +257,7 @@ class VisionWorker:
                     scale_x, scale_y = center_x * (1 + delta), center_y * (1 + delta)
                     if 0.1 <= scale_x <= 5 and 0.1 <= scale_y <= 5:
                         inspect(scale_x, scale_y)
-        if best["found"] and unique:
+        if best["found"] and (unique or best.get("requiresReview")):
             a = best["bounds"]
             for other in candidates:
                 b = other["bounds"]
@@ -228,6 +265,8 @@ class VisionWorker:
                     best.update(found=False, reason="ambiguous", alternativeScore=other["score"])
                     break
         if not best["found"]:
+            if mode and "scaleX" in best:
+                best["suggestedScale"] = {"x": best["scaleX"], "y": best["scaleY"]}
             best.pop("assetId", None)
             best.pop("bounds", None)
             best.pop("scale", None)
