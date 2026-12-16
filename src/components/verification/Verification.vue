@@ -1,16 +1,16 @@
 <script setup lang="ts">
-import { computed, provide, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
+import { assetLabel, assetMatches } from '../../assetLibrary';
 import type { AssetDefinition } from '../../types';
 import Icon from '../Icon.vue';
 import MatchOptions from '../MatchOptions.vue';
 import Review from './Review.vue';
-import AssetCrop from './AssetCrop.vue';
+import AssetImage from '../AssetImage.vue';
 import Scene from './Scene.vue';
 import { useVerification, scoreOf, stamp, type Row } from './session';
 import './verification.css';
 
-const props = defineProps<{ filtered: AssetDefinition[]; images: Record<string, string> }>();
-provide('verificationImages', () => props.images);
+const props = defineProps<{ filtered: AssetDefinition[]; scopeName: string }>();
 const {
     library, pending, phase, mode, matchMode, scales, device, deviceNames, range, scopes, targets, queued, waiting, chosen,
     found, todo, failures, count, looking, fromReview, round, elapsed, size, kept, recent, summary, stats, busy,
@@ -20,7 +20,7 @@ const {
 const zoom = ref<{ scene: string; row?: Row }>();
 const showScope = ref(false);
 const scopeSearch = ref('');
-const scopeList = computed(() => targets.value.filter(row => row.name.includes(scopeSearch.value.trim())));
+const scopeList = computed(() => targets.value.filter(row => assetMatches(row, scopeSearch.value)));
 const needsRetry = computed(() => waiting.value.filter(row => !row.skipped));
 const liveItems = computed(() => {
     if (looking.value === 'errors') {
@@ -171,8 +171,8 @@ watch(phase, () => {
                     </el-select>
                 </div>
                 <div class="scope-preview" aria-label="本轮素材">
-                    <el-tooltip v-for="item in targets.slice(0, 7)" :key="item.id" :content="item.name" placement="top" :show-after="200">
-                        <span class="crop-holder"><AssetCrop :item="item" :size="30" :width="32" /></span>
+                    <el-tooltip v-for="item in targets.slice(0, 7)" :key="item.id" :content="assetLabel(item)" placement="top" :show-after="200">
+                        <span class="crop-holder"><AssetImage :item="item" :size="30" :width="32" /></span>
                     </el-tooltip>
                     <button v-if="targets.length > 7" class="more-assets" aria-label="查看本轮全部素材"
                         @click="showTargets">+{{ targets.length - 7 }}</button>
@@ -217,8 +217,8 @@ watch(phase, () => {
                 </div>
                 <div class="live-items">
                     <div class="live-row" v-for="row in liveItems" :key="row.id">
-                        <span class="crop-holder"><AssetCrop :item="row" :size="30" :width="34" /></span>
-                        <div><b>{{ row.name }}</b><small v-if="row.error" :title="row.error">无法验证</small><small v-else-if="row.phase === 'check'">{{ row.other ? '多个位置' : '候选 ' + scoreOf(row) }}</small>
+                        <span class="crop-holder"><AssetImage :item="row" :size="30" :width="34" /></span>
+                        <div><b :title="assetLabel(row)">{{ assetLabel(row) }}</b><small v-if="row.error" :title="row.error">无法验证</small><small v-else-if="row.phase === 'check'">{{ row.other ? '多个位置' : '候选 ' + scoreOf(row) }}</small>
                             <small v-else-if="row.phase === 'hit'" class="ok-text">{{ scoreOf(row) }} · 已停止查找</small></div>
                     </div>
                     <p v-if="!liveItems.length" class="sub">{{ looking === 'found' ? '命中后，素材会移到这里。' : '正在整理验证结果…' }}</p>
@@ -227,7 +227,7 @@ watch(phase, () => {
                     <template v-if="(stats.backlog ?? 0) > 1 && isLive">仍有 {{ stats.backlog }} 张画面待处理，结束后将继续匹配。</template>
                     <template v-else-if="recent && recent.phase !== 'search'">
                         <Icon :name="recent.phase === 'hit' ? 'check' : 'target'" :size="17" />
-                        {{ recent.phase === 'hit' ? '刚刚命中' : '发现候选' }} · {{ recent.name }} · {{ scoreOf(recent) }}
+                        {{ recent.phase === 'hit' ? '刚刚命中' : '发现候选' }} · {{ assetLabel(recent) }} · {{ scoreOf(recent) }}
                     </template>
                     <template v-else>{{ fromReview ? '上一轮的勾选已保留' : '只保留每个素材的最佳结果，确认后写入' }}</template>
                 </div>
@@ -275,8 +275,8 @@ watch(phase, () => {
         </el-input>
         <div class="scope-list">
             <div v-for="item in scopeList" :key="item.id" class="live-row">
-                <span class="crop-holder"><AssetCrop :item="item" :size="30" :width="34" /></span>
-                <div><b>{{ item.name }}</b><small>{{ item.width }} × {{ item.height }}</small></div>
+                <span class="crop-holder"><AssetImage :item="item" :size="30" :width="34" /></span>
+                <div><b :title="assetLabel(item)">{{ assetLabel(item) }}</b><small>{{ item.width }} × {{ item.height }}</small></div>
             </div>
             <p v-if="!scopeList.length" class="sub">没有符合条件的素材</p>
         </div>

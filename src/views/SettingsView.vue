@@ -5,6 +5,7 @@ import { ElMessageBox } from 'element-plus';
 import { useAppStore, ipc, attempt, native } from '../store';
 import { clone } from '../types';
 import Icon from '../components/Icon.vue';
+import DataDirectory from '../components/DataDirectory.vue';
 const app = useAppStore(),
   draft = ref(clone(app.settings)),
   busy = ref(false),
@@ -166,13 +167,7 @@ async function saveProfile(serial: string) {
           </div>
           <el-input-number v-model="draft.retentionDays" :min="1" :max="365" />
         </div>
-        <div class="setting-row">
-          <div>
-            <b>应用数据目录</b>
-            <p class="data-directory">{{ app.dataDir || '在桌面应用中显示实际路径' }}</p>
-          </div>
-          <el-button @click="attempt(() => ipc('open_data_dir'))">打开目录</el-button>
-        </div>
+        <DataDirectory />
         <div class="setting-row">
           <div>
             <b>清理历史记录</b>

@@ -130,7 +130,7 @@ function better(previous: Row, next: Row) {
     return next.score > previous.score ? next : previous;
 }
 
-export function useVerification(props: { filtered: AssetDefinition[] }) {
+export function useVerification(props: { filtered: AssetDefinition[]; scopeName: string }) {
     const app = useAppStore();
     const phase = ref<Phase>('library');
     const mode = ref<Mode>('continuous');
@@ -176,7 +176,7 @@ export function useVerification(props: { filtered: AssetDefinition[] }) {
         }
         const rows = [
             { key: 'all', name: '全部待校准素材', rows: pending.value },
-            { key: 'filtered', name: '当前筛选中的待校准素材', rows: props.filtered.filter(row => !row.calibrated) },
+            { key: 'filtered', name: props.scopeName || '当前筛选中的待校准素材', rows: props.filtered.filter(row => !row.calibrated) },
         ];
         for (const task of app.tasks) {
             const refs = referencedAssets(task, app.tasks, library.value);
@@ -247,7 +247,7 @@ export function useVerification(props: { filtered: AssetDefinition[] }) {
         }
         mode.value = kind;
         specified.value = ids;
-        range.value = ids.length ? 'pick' : 'all';
+        range.value = ids.length ? 'pick' : props.scopeName ? 'filtered' : 'all';
         phase.value = 'setup';
     }
 

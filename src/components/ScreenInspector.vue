@@ -5,6 +5,10 @@ import { useAppStore, ipc, attempt, native } from '../store';
 import type { Calibration, Frame, Rect, UiNode } from '../types';
 import Icon from './Icon.vue';
 import MatchOptions from './MatchOptions.vue';
+import AssetFolderSelect from './AssetFolderSelect.vue';
+import AssetPicker from './AssetPicker.vue';
+import AssetImage from './AssetImage.vue';
+import { assetLabel } from '../assetLibrary';
 import { currentMatchMode, scaleLabel, type MatchMode } from '../matching';
 const props = withDefaults(
   defineProps<{
@@ -12,6 +16,7 @@ const props = withDefaults(
     interactive?: boolean;
     inspectKind?: string;
     initialAssetId?: string;
+    initialFolder?: string;
     inspectParams?: Record<string, any>;
     calibration?: Calibration;
     viewportMode?: 'screen' | 'blackBars';
@@ -41,8 +46,7 @@ const app = useAppStore(),
   swipe = ref<{ x1: number; y1: number; x2: number; y2: number }>(),
   assetName = ref('新素材'),
   assetIds = ref<string[]>([]),
-  assetImages = ref<Record<string, string>>({}),
-  previewLoading = ref(false),
+  assetFolder = ref(props.initialFolder ?? ''),
   expandedPanels = ref<string[]>([]),
   result = ref<any>(),
   uiNodes = ref<UiNode[]>([]),
@@ -64,27 +68,6 @@ const selectedAssets = computed(() =>
     const asset = app.assets.find((item) => item.id === id);
     return asset ? [asset] : [];
   }),
-);
-watch(
-  selectedAssets,
-  async (assets, _, onCleanup) => {
-    let cancelled = false;
-    onCleanup(() => {
-      cancelled = true;
-    });
-    assetImages.value = {};
-    previewLoading.value = assets.length > 0;
-    const images = await Promise.all(
-      assets.map(async (asset) => {
-        const image = await attempt(() => ipc<string>('asset_image', { id: asset.id }));
-        return [asset.id, image || ''] as const;
-      }),
-    );
-    if (cancelled) return;
-    assetImages.value = Object.fromEntries(images);
-    previewLoading.value = false;
-  },
-  { immediate: true },
 );
 const debugError = computed(() => {
   if (
@@ -372,6 +355,7 @@ async function crop() {
     await ipc('crop_asset', {
       frameId: frame.value!.id,
       name: assetName.value,
+      folderPath: assetFolder.value,
       rect: rect.value,
       viewportMode: props.viewportMode,
     });
@@ -594,40 +578,22 @@ function selectUi(ui: UiNode) {
     <el-collapse v-if="frame" v-model="expandedPanels" class="inspect-collapse"
       ><el-collapse-item title="识别调试与素材截取" name="inspect"
         ><div class="inspect-details">
-          <div v-if="rect" class="inline-form">
-            <el-input v-model="assetName" placeholder="素材名称" /><el-button @click="crop"
-              ><Icon name="crop" :size="15" />保存为素材</el-button
-            >
-          </div>
+            <div v-if="rect" class="inline-form crop-destination">
+                <el-input v-model="assetName" placeholder="素材名称" />
+                <AssetFolderSelect v-if="app.assetFolders.length" v-model="assetFolder" />
+                <el-button @click="crop"><Icon name="crop" :size="15" />保存为素材</el-button>
+            </div>
           <el-tabs v-model="inspectTab"
-            ><el-tab-pane label="图片匹配" name="match"
-              ><el-select
-                v-model="assetIds"
-                multiple
-                filterable
-                placeholder="选择要验证的素材"
-                style="width: 100%"
-                ><el-option
-                  v-for="asset in app.assets"
-                  :key="asset.id"
-                  :label="asset.name"
-                  :value="asset.id"
-              /></el-select>
+            ><el-tab-pane label="图片匹配" name="match">
+                <AssetPicker v-model="assetIds" multiple title="选择要验证的素材" />
               <div class="match-asset-preview" aria-live="polite">
                 <span class="tiny-label">已选素材预览</span>
                 <div v-if="selectedAssets.length" class="match-asset-grid">
                   <div v-for="asset in selectedAssets" :key="asset.id" class="match-asset-card">
                     <div class="match-asset-image">
-                      <img
-                        v-if="assetImages[asset.id]"
-                        :src="assetImages[asset.id]"
-                        :alt="asset.name"
-                      />
-                      <span v-else class="helper">{{
-                        previewLoading ? '加载中…' : '素材预览加载失败'
-                      }}</span>
+                        <AssetImage :item="asset" />
                     </div>
-                    <strong>{{ asset.name }}</strong>
+                    <strong>{{ assetLabel(asset) }}</strong>
                     <span class="helper">{{ asset.width }} × {{ asset.height }}</span>
                   </div>
                 </div>
@@ -783,9 +749,11 @@ function selectUi(ui: UiNode) {
     border-radius: 6px;
     background: repeating-conic-gradient(var(--app-canvas) 0% 25%, #fff 0% 50%) 0 0 / 12px 12px;
 }
-.match-asset-image img {
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
+.crop-destination {
+    flex-wrap: wrap;
+}
+.crop-destination :is(.el-input, .el-select) {
+    flex: 1 1 125px;
+    min-width: 0;
 }
 </style>

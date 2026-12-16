@@ -1,4 +1,5 @@
 import type { AssetDefinition, TaskDefinition } from './types';
+import { assetLabel } from './assetLibrary';
 
 export interface CalibrationIssue {
   /** 问题所属的任务或子流程。 */
@@ -105,9 +106,11 @@ export function calibrationIssues(
         reasons.push('尚未选择匹配素材，请截取并验证目标图片。');
       for (const id of nodeAssetIds(p)) {
         const asset = assets.find((a) => a.id === id);
-        if (!asset) reasons.push(`素材 ${id} 不存在，请重新选择。`);
-        else if (!asset.calibrated || !asset.verifiedAt)
-          reasons.push(`素材「${asset.name}」待校准，请在素材库使用设备截图验证匹配。`);
+        if (!asset) {
+            reasons.push(`素材 ${id} 不存在，请重新选择。`);
+        } else if (!asset.calibrated || !asset.verifiedAt) {
+            reasons.push(`素材「${assetLabel(asset)}」待校准，请在素材库使用设备截图验证匹配。`);
+        }
       }
       if (p.adaptation?.mode === 'anchor') {
         const a = p.adaptation;
@@ -285,30 +288,25 @@ export function portableIssues(
       }
       for (const id of nodeAssetIds(p)) {
         const asset = assets.find((item) => item.id === id);
-        if (!asset) continue;
-        if (!asset.calibrated || !asset.verifiedAt?.trim())
-          add(task, node.id, node.label, `素材「${asset.name}」需要制作方完成匹配校准。`);
+        if (!asset) {
+            continue;
+        }
+        if (!asset.calibrated || !asset.verifiedAt?.trim()) {
+            add(task, node.id, node.label, `素材「${assetLabel(asset)}」需要制作方完成匹配校准。`);
+        }
         if (
           ![asset.referenceWidth, asset.referenceHeight].every(
             (value) => Number.isFinite(value) && value! > 0 && value! <= 16384,
           )
-        )
-          add(
-            task,
-            node.id,
-            node.label,
-            `素材「${asset.name}」缺少有效的原始参考尺寸，请在制作设备重新截取并验证。`,
-          );
+        ) {
+            add(task, node.id, node.label, `素材「${assetLabel(asset)}」缺少有效的原始参考尺寸，请在制作设备重新截取并验证。`);
+        }
         if (
           (root.viewportMode === 'blackBars' || asset.referenceViewport != null) &&
           !validRect(asset.referenceViewport, asset.referenceWidth, asset.referenceHeight)
-        )
-          add(
-            task,
-            node.id,
-            node.label,
-            `素材「${asset.name}」缺少有效的自身原始内容区域，请使用黑边模式在制作设备重新截取并验证，不能借用根任务区域。`,
-          );
+        ) {
+            add(task, node.id, node.label, `素材「${assetLabel(asset)}」缺少有效的自身原始内容区域，请使用黑边模式在制作设备重新截取并验证，不能借用根任务区域。`);
+        }
       }
       if (['subflow', 'loop'].includes(node.type)) {
         const child = tasks.find((item) => item.id === p.taskId);

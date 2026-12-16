@@ -38,6 +38,7 @@ export const useAppStore = defineStore('app', () => {
   const page = ref('devices'),
     tasks = ref<TaskDefinition[]>([]),
     assets = ref<AssetDefinition[]>([]),
+    assetFolders = ref<string[]>([]),
     profiles = ref<DeviceProfile[]>([]),
     schedules = ref<ScheduleDefinition[]>([]),
     runs = ref<RunRecord[]>([]),
@@ -49,6 +50,9 @@ export const useAppStore = defineStore('app', () => {
     editorShowConfig = ref(false),
     loading = ref(false),
     dataDir = ref(''),
+    defaultDataDir = ref(''),
+    dataDirFromEnvironment = ref(false),
+    migratingData = ref(false),
     visionReady = ref(false),
     visionError = ref(''),
     connectionError = ref('');
@@ -73,16 +77,22 @@ export const useAppStore = defineStore('app', () => {
     const data = await ipc<Bootstrap>('bootstrap');
     tasks.value = data.tasks;
     assets.value = data.assets;
+    assetFolders.value = data.assetFolders ?? [];
     profiles.value = data.profiles;
     schedules.value = data.schedules;
     runs.value = data.runs;
     settings.value = data.settings;
     dataDir.value = data.dataDir;
+    defaultDataDir.value = data.defaultDataDir;
+    dataDirFromEnvironment.value = data.dataDirFromEnvironment;
     visionReady.value = data.visionReady;
     visionError.value = data.visionError || '';
   }
     async function loadDevices() {
         const detected = await ipc<DeviceInfo[]>('list_devices');
+        if (migratingData.value) {
+            return;
+        }
         // 只隐藏被删除时的那次连接。两次轮询之间拔插设备也会产生新的 transport ID。
         for (const [serial, transportId] of hiddenConnections) {
             const device = detected.find((item) => item.serial === serial);
@@ -111,7 +121,7 @@ export const useAppStore = defineStore('app', () => {
         }
     }
     function refreshDevices() {
-        if (!native || polling) {
+        if (!native || polling || migratingData.value) {
             return polling;
         }
         polling = loadDevices()
@@ -208,6 +218,7 @@ export const useAppStore = defineStore('app', () => {
     page,
     tasks,
     assets,
+    assetFolders,
     profiles,
     schedules,
     runs,
@@ -219,6 +230,9 @@ export const useAppStore = defineStore('app', () => {
     editorShowConfig,
     loading,
     dataDir,
+    defaultDataDir,
+    dataDirFromEnvironment,
+    migratingData,
     visionReady,
     visionError,
     connectionError,

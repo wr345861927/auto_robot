@@ -2,8 +2,10 @@ mod adaptation;
 mod adaptation_check;
 mod adb;
 mod archive;
+mod assets;
 mod commands;
 mod core;
+mod data_dir;
 mod diagnostics;
 mod expression;
 mod matching;
@@ -17,6 +19,7 @@ mod util;
 mod validation;
 mod verification;
 mod vision;
+use data_dir::Workspace;
 use serde_json::json;
 use std::{path::PathBuf, sync::Arc};
 use tauri::{
@@ -24,6 +27,7 @@ use tauri::{
     tray::TrayIconBuilder,
     Manager,
 };
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 fn self_check() -> util::Result<serde_json::Value> {
     let resource = std::env::current_exe()
@@ -61,7 +65,7 @@ fn self_check() -> util::Result<serde_json::Value> {
     let marker = util::id();
     core.store
         .put("diagnostic", "reopen", &json!({"marker":marker}))?;
-    let reopened = storage::Store::open(&core.data.join("auto-robot.sqlite3"))?;
+    let reopened = storage::Store::open(&core.data.join(data_dir::DATABASE))?;
     let persisted = reopened.get("diagnostic", "reopen")?["marker"] == marker;
     drop(reopened);
     core.store.delete("diagnostic", "reopen")?;
@@ -106,6 +110,14 @@ fn self_check() -> util::Result<serde_json::Value> {
     core.shutdown();
     Ok(report)
 }
+fn stop_tasks(app: &tauri::AppHandle) {
+    if let Some(workspace) = app.try_state::<Arc<Workspace>>() {
+        if let Ok(core) = workspace.current() {
+            core.stop_all();
+        }
+    }
+}
+
 pub fn run() {
     let args: Vec<String> = std::env::args().collect();
     if args
@@ -176,21 +188,29 @@ pub fn run() {
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
                     if event.state() == ShortcutState::Pressed {
-                        if let Some(core) = app.try_state::<Arc<core::Core>>() {
-                            core.stop_all();
-                        }
+                        stop_tasks(app);
                     }
                 })
                 .build(),
         )
         .setup(|app| {
-            let data = std::env::var_os("AUTO_ROBOT_DATA_DIR")
-                .map(PathBuf::from)
-                .unwrap_or(app.path().app_data_dir()?);
-            let core = core::Core::open(data, app.path().resource_dir()?)
-                .map_err(std::io::Error::other)?;
+            let workspace = match Workspace::open(app.path().app_data_dir()?, app.path().resource_dir()?) {
+                Ok(workspace) => workspace,
+                Err(error) => {
+                    let handle = app.handle().clone();
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.hide();
+                    }
+                    app.dialog().message(error)
+                        .title("无法打开 Auto Robot 数据")
+                        .kind(MessageDialogKind::Error)
+                        .show(move |_| handle.exit(1));
+                    return Ok(());
+                }
+            };
+            let core = workspace.current().map_err(std::io::Error::other)?;
             *core.app.lock().unwrap() = Some(app.handle().clone());
-            app.manage(core.clone());
+            app.manage(workspace.clone());
             if diagnostics::enabled() {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.hide();
@@ -218,9 +238,9 @@ pub fn run() {
                             let _ = window.set_focus();
                         }
                     }
-                    "stop" => app.state::<Arc<core::Core>>().stop_all(),
+                    "stop" => stop_tasks(app),
                     "quit" => {
-                        app.state::<Arc<core::Core>>().shutdown();
+                        app.state::<Arc<Workspace>>().shutdown();
                         app.exit(0);
                     }
                     _ => {}
@@ -231,7 +251,7 @@ pub fn run() {
                     .put("meta", "shortcutError", &json!({"error":error.to_string()}))
                     .map_err(std::io::Error::other)?;
             }
-            schedule::spawn(&core);
+            schedule::spawn(&workspace);
             diagnostics::arm_timeout(app.handle());
             Ok(())
         })
@@ -261,6 +281,11 @@ pub fn run() {
             commands::save_settings,
             commands::crop_asset,
             commands::import_asset,
+            commands::import_asset_folder,
+            commands::cancel_asset_import,
+            commands::create_asset_folder,
+            commands::delete_asset_folder,
+            commands::move_asset,
             commands::asset_image,
             commands::save_match_profile,
             commands::verification_preview,
@@ -286,14 +311,16 @@ pub fn run() {
             commands::export_task,
             commands::import_task,
             commands::cleanup_history,
-            commands::open_data_dir
+            commands::open_data_dir,
+            commands::change_data_dir,
+            commands::cancel_data_migration
         ])
         .build(tauri::generate_context!())
         .expect("Auto Robot 启动失败");
     app.run(|app, event| {
         if let tauri::RunEvent::Exit = event {
-            if let Some(core) = app.try_state::<Arc<core::Core>>() {
-                core.shutdown();
+            if let Some(workspace) = app.try_state::<Arc<Workspace>>() {
+                workspace.shutdown();
             }
         }
     });

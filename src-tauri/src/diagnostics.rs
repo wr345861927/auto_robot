@@ -1,6 +1,6 @@
 //! Opt-in installed-application smoke check. Uses the real WebView IPC and an
 //! explicitly selected, separate data directory; never starts a device task.
-use crate::{core::Core, util};
+use crate::{core::Core, data_dir::Workspace, util};
 use serde_json::Value;
 use std::sync::Arc;
 use tauri::Manager;
@@ -30,7 +30,8 @@ pub fn scheduler_check(core: &Arc<Core>) -> util::Result<Value> {
         &schedule(&missed_id, now - chrono::Duration::hours(1)),
     )?;
     let run_count = core.store.list("run")?.len();
-    crate::schedule::spawn(core);
+    let workspace = Workspace::new(core.clone(), core.data.clone(), true);
+    crate::schedule::spawn(&workspace);
     let result = (|| {
         let mut updated = false;
         for _ in 0..50 {
@@ -72,13 +73,13 @@ pub fn enabled() -> bool {
 #[tauri::command]
 pub fn finish_ipc_check(
     app: tauri::AppHandle,
-    state: tauri::State<'_, Arc<Core>>,
+    state: tauri::State<'_, Arc<Workspace>>,
     report: Value,
 ) -> util::Result<()> {
     if !enabled() {
         return Err("原生诊断仅可通过 --ipc-check 和独立数据目录显式启用".into());
     }
-    util::write_json(&state.data.join("ipc-report.json"), &report)?;
+    util::write_json(&state.current()?.data.join("ipc-report.json"), &report)?;
     state.shutdown();
     app.exit(if report["ok"] == true { 0 } else { 1 });
     Ok(())
@@ -98,10 +99,13 @@ pub fn arm_timeout(app: &tauri::AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(90));
-        let state = app.state::<Arc<Core>>();
-        if !state.data.join("ipc-report.json").exists() {
+        let state = app.state::<Arc<Workspace>>();
+        let Ok(core) = state.current() else {
+            return;
+        };
+        if !core.data.join("ipc-report.json").exists() {
             let _ = util::write_json(
-                &state.data.join("ipc-report.json"),
+                &core.data.join("ipc-report.json"),
                 &serde_json::json!({"ok":false,"error":"WebView IPC diagnostic timed out"}),
             );
             state.shutdown();

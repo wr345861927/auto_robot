@@ -1,21 +1,32 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { ElMessage } from 'element-plus';
-import { ipc, useAppStore } from '../store';
+import { attempt, ipc, useAppStore } from '../store';
+import { assetLabel } from '../assetLibrary';
+import AssetPicker from './AssetPicker.vue';
+import AssetImage from './AssetImage.vue';
 import { scaleLabel } from '../matching';
 import type { AssetDefinition } from '../types';
 import Icon from './Icon.vue';
 
-const props = defineProps<{ asset: AssetDefinition; images: Record<string, string> }>();
+const props = defineProps<{ asset: AssetDefinition }>();
 const emit = defineEmits<{ close: [] }>();
 const app = useAppStore();
 const asset = props.asset;
+const image = ref<string>();
+void attempt(() => ipc<string>('asset_image', { id: asset.id })).then(url => {
+    image.value = url ?? '';
+});
 const empty = '-'.repeat(256);
 const manual = ref(asset.manualMask || empty);
 const clearLearned = ref(false);
 const recalibrate = ref(false);
 const tool = ref<'0' | '4' | '-'>('0');
 const versions = ref([...(asset.versionIds ?? [])]);
+const versionItems = computed(() => versions.value.map(id => ({
+    id,
+    asset: app.assets.find(item => item.id === id),
+})));
 const undo = ref<string[]>([]);
 const saving = ref(false);
 const original = asset.learnedMask || '4'.repeat(256);
@@ -109,20 +120,20 @@ async function save() {
         <div class="profile-grid">
             <section>
                 <div class="profile-title">
-                    <strong :title="asset.name">{{ asset.name }}</strong>
+                    <strong :title="assetLabel(asset)">{{ assetLabel(asset) }}</strong>
                     <small>{{ asset.width }} × {{ asset.height }}</small>
                 </div>
                 <div class="mask-stage">
-                    <div v-if="images[asset.id]" class="mask-canvas" :style="stageStyle"
+                    <div v-if="image" class="mask-canvas" :style="stageStyle"
                         @pointerdown.prevent="draw" @pointermove="draw" @lostpointercapture="last = undefined"
                         @pointercancel="last = undefined" @pointerup="last = undefined">
-                        <img :src="images[asset.id]" :alt="asset.name" draggable="false" />
+                        <img :src="image" :alt="asset.name" draggable="false" />
                         <span v-for="(weight, i) in mask" :key="i"
                             :class="{ ignored: manual[i] === '0', restored: manual[i] === '4' }"
                             :style="weight < 4 && manual[i] === '-' ? { background: 'rgba(226, 145, 32, ' + (4 - weight) * 0.18 + ')' } : {}">
                         </span>
                     </div>
-                    <small v-else>正在加载素材…</small>
+                    <small v-else>{{ image === undefined ? '正在加载素材…' : '素材加载失败' }}</small>
                 </div>
                 <div class="mask-tools">
                     <el-radio-group v-model="tool" size="small" aria-label="蒙版画笔">
@@ -139,17 +150,14 @@ async function save() {
             </section>
             <section class="profile-side">
                 <div class="profile-title"><strong>其他外观版本</strong><small>{{ versions.length }} / 5</small></div>
-                <p v-if="owner">此素材已关联到「{{ owner.name }}」，请在主素材中管理外观。</p>
+                <p v-if="owner">此素材已关联到「{{ assetLabel(owner) }}」，请在主素材中管理外观。</p>
                 <template v-else>
                     <p>选择已校准的同一目标，例如升级后的建筑。任务会同时查找这些外观，命中后仍返回主素材。</p>
-                    <el-select v-model="versions" multiple filterable collapse-tags :multiple-limit="5"
-                        placeholder="从已校准素材中选择" aria-label="其他外观版本" no-data-text="请先导入并验证其他外观">
-                        <el-option v-for="item in candidates" :key="item.id" :value="item.id" :label="item.name" />
-                    </el-select>
+                    <AssetPicker v-model="versions" multiple :limit="5" :candidates="candidates" title="选择已校准的其他外观" />
                     <div class="version-list">
-                        <div v-for="id in versions" :key="id">
-                            <img :src="images[id]" alt="" />
-                            <span>{{ app.assets.find(item => item.id === id)?.name ?? '已移除的素材' }}</span>
+                        <div v-for="{ id, asset: version } in versionItems" :key="id">
+                            <AssetImage v-if="version" :item="version" :width="34" :size="34" />
+                            <span :title="version && assetLabel(version)">{{ version ? assetLabel(version) : '已移除的素材' }}</span>
                             <button type="button" aria-label="移除关联" @click="versions = versions.filter(key => key !== id)">
                                 <Icon name="close" :size="14" />
                             </button>
@@ -200,7 +208,7 @@ async function save() {
     align-items: center;
     gap: 8px;
 }
-.profile-title strong, .version-list span {
+.profile-title strong, .version-list span:not(.asset-image) {
     flex: 1;
     min-width: 0;
     white-space: nowrap;
@@ -255,11 +263,6 @@ async function save() {
     max-height: 132px;
     overflow-y: auto;
     margin: 8px 0 12px;
-}
-.version-list img {
-    object-fit: contain;
-    width: 34px;
-    height: 34px;
 }
 .version-list button {
     cursor: pointer;

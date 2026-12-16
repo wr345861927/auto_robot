@@ -211,7 +211,7 @@ pub(crate) fn ensure_assets_calibrated(
         if !b(asset, "calibrated") || s(asset, "verifiedAt").is_empty() {
             return Err(format!(
                 "素材「{}」尚未校准，请在素材库使用真实设备截图验证匹配",
-                s(asset, "name")
+                crate::assets::label(asset)
             ));
         }
     }

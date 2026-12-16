@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     fs,
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
@@ -19,6 +19,7 @@ use std::{
 use tauri::Emitter;
 pub struct Core {
     pub store: Store,
+    pub asset_library: crate::assets::AssetLibrary,
     pub data: PathBuf,
     pub resource: PathBuf,
     pub source: PathBuf,
@@ -36,7 +37,7 @@ pub struct Core {
 }
 impl Core {
     pub fn open(data: PathBuf, resource: PathBuf) -> Result<Arc<Self>> {
-        for folder in ["assets", "frames", "runs"] {
+        for folder in crate::data_dir::FOLDERS {
             util::mkdir(&data.join(folder))?;
         }
         let source = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -45,7 +46,8 @@ impl Core {
             .to_path_buf();
         let core = Arc::new(Self {
             verification: crate::verification::Manager::new(&data),
-            store: Store::open(&data.join("auto-robot.sqlite3"))?,
+            store: Store::open(&data.join(crate::data_dir::DATABASE))?,
+            asset_library: crate::assets::AssetLibrary::default(),
             vision: Vision::new(resource.clone(), source.clone()),
             streams: crate::stream::Streams::new(resource.clone(), source.clone()),
             data,
@@ -330,28 +332,13 @@ impl Core {
             .cloned()
             .ok_or("截图已过期，请重新截图".into())
     }
-    pub fn import_asset(&self, path: &Path) -> Result<Value> {
-        let metadata = fs::metadata(path).map_err(|e| e.to_string())?;
-        if !metadata.is_file() || metadata.len() > 30 * 1024 * 1024 {
-            return Err("图片必须是 30MB 以内的文件".into());
-        }
-        let image = image::open(path).map_err(|e| e.to_string())?;
-        if image.width() > 16384 || image.height() > 16384 {
-            return Err("图片尺寸过大".into());
-        }
-        let id = util::id();
-        let target = self.data.join("assets").join(format!("{id}.png"));
-        image.save(&target).map_err(|e| e.to_string())?;
-        let value = json!({"id":id,"name":path.file_stem().unwrap_or_default().to_string_lossy(),"path":target,"width":image.width(),"height":image.height(),"calibrated":false,"createdAt":util::now()});
-        self.store.put("asset", s(&value, "id"), &value)?;
-        Ok(value)
-    }
     pub fn crop(
         &self,
         frame_id: &str,
         name: &str,
         rect: &Value,
         viewport_mode: &str,
+        folder_path: &str,
     ) -> Result<Value> {
         if !["", "screen", "blackBars"].contains(&viewport_mode) {
             return Err("显示区域模式无效".into());
@@ -364,20 +351,25 @@ impl Core {
         } else {
             None
         };
-        let crop = img.crop_imm(x, y, w, h);
-        let id = util::id();
-        let target = self.data.join("assets").join(format!("{id}.png"));
-        crop.save(&target).map_err(|e| e.to_string())?;
-        let mut value = json!({"id":id,"name":name,"path":target,"width":w,"height":h,"calibrated":false,"referenceWidth":img.width(),"referenceHeight":img.height(),"createdAt":util::now()});
+        let mut value = json!({"referenceWidth":img.width(),"referenceHeight":img.height()});
         if let Some(viewport) = viewport {
             value["referenceViewport"] = viewport;
         }
-        self.store.put("asset", s(&value, "id"), &value)?;
-        Ok(value)
+        self.save_asset(&img.crop_imm(x, y, w, h), name, folder_path, value)
     }
-    pub fn asset_image(&self, id: &str) -> Result<String> {
+    pub fn asset_image(&self, id: &str, thumbnail: bool) -> Result<String> {
         let asset = self.store.get("asset", id)?;
-        let bytes = fs::read(s(&asset, "path")).map_err(|e| e.to_string())?;
+        let path = s(&asset, "path");
+        let bytes = if thumbnail && (n(&asset, "width", 0.) > 256. || n(&asset, "height", 0.) > 192.) {
+            let image = image::open(path).map_err(|e| e.to_string())?;
+            let mut buffer = std::io::Cursor::new(Vec::new());
+            image.thumbnail(256, 192)
+                .write_to(&mut buffer, image::ImageFormat::Png)
+                .map_err(|e| e.to_string())?;
+            buffer.into_inner()
+        } else {
+            fs::read(path).map_err(|e| e.to_string())?
+        };
         let mime = if bytes.starts_with(b"\x89PNG") {
             "image/png"
         } else {
@@ -504,13 +496,13 @@ impl Core {
                     if rw <= 0.0 || rh <= 0.0 {
                         return Err(format!(
                             "素材「{}」的参考尺寸无效，请在制作端重新采集",
-                            s(&asset, "name")
+                            crate::assets::label(&asset)
                         ));
                     }
                     if (rw > rh) != (frame_w > frame_h) {
                         return Err(format!(
                             "素材「{}」的参考方向与当前屏幕不同",
-                            s(&asset, "name")
+                            crate::assets::label(&asset)
                         ));
                     }
                     let reference = if s(params, "viewportMode") == "blackBars" {
@@ -518,7 +510,7 @@ impl Core {
                         if !crate::adaptation::rect_valid(reference, rw, rh) {
                             return Err(format!(
                                 "素材「{}」缺少有效的原始内容区，请制作方重新采集后导出",
-                                s(&asset, "name")
+                                crate::assets::label(&asset)
                             ));
                         }
                         reference.clone()
@@ -660,6 +652,7 @@ impl Core {
             && !b(&result, "requiresReview")
         {
             let id = s(&result, "assetId");
+            let _guard = self.lock_folder("")?;
             let mut asset = self.store.get("asset", id)?;
             asset["calibrated"] = json!(true);
             // Template pixels remain tied to their original capture dimensions.

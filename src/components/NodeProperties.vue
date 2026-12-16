@@ -6,6 +6,7 @@ import type { NodeDefinition, TaskDefinition } from '../types';
 import ExpressionBuilder from './ExpressionBuilder.vue';
 import Icon from './Icon.vue';
 import MatchOptions from './MatchOptions.vue';
+import AssetPicker from './AssetPicker.vue';
 import { currentMatchMode, type MatchMode } from '../matching';
 import AdaptationEditor from './AdaptationEditor.vue';
 import SmartOcrEditor from './SmartOcrEditor.vue';
@@ -134,20 +135,11 @@ const scales = computed({
             :node-id="node.id"
             @apply="applySmart"
         />
-      <template v-if="node.type === 'match'"
-        ><el-form-item label="候选模板（匹配任意一个）"
-          ><el-select
-            v-model="params.assetIds"
-            multiple
-            filterable
-            placeholder="选择素材"
-            style="width: 100%"
-            ><el-option
-              v-for="asset in app.assets"
-              :key="asset.id"
-              :value="asset.id"
-              :label="`${asset.name}${asset.calibrated ? '' : ' · 待校准'}`" /></el-select></el-form-item
-        ><el-form-item label="匹配阈值"
+      <template v-if="node.type === 'match'">
+        <el-form-item label="候选模板（匹配任意一个）">
+            <AssetPicker v-model="params.assetIds" multiple title="选择匹配素材" />
+        </el-form-item>
+        <el-form-item label="匹配阈值"
           ><el-slider
             v-model="params.threshold"
             :min="0.1"

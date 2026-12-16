@@ -85,6 +85,8 @@ export interface TaskDefinition {
   updatedAt: string;
 }
 export interface AssetDefinition {
+    /** 库内相对目录，用 / 分隔。旧素材与空字符串都归入根目录。 */
+    folderPath?: string;
   /** 素材结构版本。 */
   schemaVersion?: 1;
   /** 素材唯一标识。 */
@@ -230,13 +232,16 @@ export interface UiNode {
   className: string;
 }
 export interface Bootstrap {
+    assetFolders: string[];
   tasks: TaskDefinition[];
   assets: AssetDefinition[];
   profiles: DeviceProfile[];
   schedules: ScheduleDefinition[];
   runs: RunRecord[];
   settings: Settings;
-  dataDir: string;
+    dataDir: string;
+    defaultDataDir: string;
+    dataDirFromEnvironment: boolean;
   visionReady: boolean;
   visionError?: string | null;
 }

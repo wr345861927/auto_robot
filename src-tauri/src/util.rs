@@ -39,6 +39,19 @@ pub fn write_json(path: &Path, value: &Value) -> Result<()> {
 pub fn mkdir(path: &Path) -> Result<()> {
     fs::create_dir_all(path).map_err(|e| e.to_string())
 }
+pub fn is_link(metadata: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // Windows 联接点和其他重解析点也可能跳出所选目录或形成循环。
+        metadata.file_attributes() & 0x400 != 0
+    }
+    #[cfg(not(windows))]
+    {
+        metadata.is_symlink()
+    }
+}
+
 pub fn hide(cmd: &mut Command) {
     #[cfg(windows)]
     {

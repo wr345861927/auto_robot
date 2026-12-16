@@ -121,6 +121,21 @@ impl Manager {
         }
     }
 
+    pub fn relocate(&mut self, data: &Path) {
+        // 仅在会话全部释放后切换，移除空的临时证据目录。
+        let _ = fs::remove_dir(&self.root);
+        self.root = data.join("verification");
+    }
+
+    pub fn ensure_idle(&self) -> Result<()> {
+        if self.device.lock().map_err(|e| e.to_string())?.is_some()
+            || !self.passes.lock().map_err(|e| e.to_string())?.is_empty()
+        {
+            return Err("请先结束素材验证并关闭复核窗口，再迁移数据".into());
+        }
+        Ok(())
+    }
+
     fn get(&self, id: &str) -> Result<Arc<Pass>> {
         self.passes
             .lock()
@@ -159,7 +174,7 @@ impl Manager {
             }
             let asset = assets.get(&id).ok_or("素材已移除，请刷新素材库")?;
             if b(asset, "calibrated") {
-                return Err(format!("「{}」已校准，请刷新素材库", s(asset, "name")));
+                return Err(format!("「{}」已校准，请刷新素材库", crate::assets::label(asset)));
             }
             let digest = fingerprint(asset);
             let hints = if options.mode == "smart" {
@@ -382,7 +397,7 @@ impl Manager {
                 || frozen.digest.is_none()
                 || fingerprint(&asset) != frozen.digest
             {
-                skipped.push(s(&asset, "name").to_owned());
+                skipped.push(crate::assets::label(&asset));
                 continue;
             }
             for (reference, dimension, scale) in [

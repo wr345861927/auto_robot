@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { ipc, native, useAppStore } from '../store';
 import type { Calibration, Frame, Rect } from '../types';
+import AssetPicker from './AssetPicker.vue';
 const params = defineModel<Record<string, any>>({ required: true });
 const props = defineProps<{ calibration?: Calibration; viewportMode?: 'screen' | 'blackBars' }>();
 const app = useAppStore();
@@ -133,14 +134,7 @@ async function recordAnchor() {
   </template>
   <template v-if="mode === 'anchor'">
     <el-form-item label="当前页面的稳定图片锚点">
-      <el-select v-model="assetId" filterable style="width: 100%">
-        <el-option
-          v-for="asset in app.assets"
-          :key="asset.id"
-          :value="asset.id"
-          :label="asset.name"
-        />
-      </el-select>
+        <AssetPicker v-model="assetId" title="选择图片锚点" />
     </el-form-item>
     <el-form-item label="锚点匹配阈值">
       <el-input-number v-model="params.adaptation.threshold" :min="0.5" :max="1" :step="0.01" />

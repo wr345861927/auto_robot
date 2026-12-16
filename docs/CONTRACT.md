@@ -24,7 +24,9 @@ All persisted task, asset, profile, schedule, settings and run documents carry `
 
 The end node also accepts `status: "failed"` to terminate the entire run with its message; absent status means a normal end.
 
-- `bootstrap {}` -> `{tasks,assets,profiles,schedules,runs,settings,dataDir,visionReady}`
+- `bootstrap {}` -> `{tasks,assets,profiles,schedules,runs,settings,dataDir,defaultDataDir,dataDirFromEnvironment,visionReady}`
+- `change_data_dir {path,progress}` -> `{dataDir,warning}`. Pass an absolute path to an empty directory or `null` to restore the default. Both operations migrate the current SQLite database (including committed WAL data), assets, frames and runs before switching. `progress` is an IPC channel that receives `{phase:"database"|"files"|"verify"|"commit",files?:number}`. A non-null warning reports leftover files in the old directory after a successful switch.
+- `cancel_data_migration {}` requests cancellation before commit. Active jobs, verification sessions and concurrent data operations block migration. A failed or cancelled transfer leaves the current directory unchanged. The desktop app reads `data-location.json` in the default directory on startup. `AUTO_ROBOT_DATA_DIR` supplies a separate default directory when set. Explicit diagnostics use their isolated data directory directly.
 - `list_devices {}` -> DeviceInfo[]; `connect_device {address}`; `pair_device {address,code}`; `disconnect_device {serial}`
 - `capture_screen {serial}` -> Frame; `get_ui_tree {serial}` -> flat nodes `{text,resourceId,contentDesc,bounds:Rect,className}`[]
 - `manual_action {serial,action}` -> void; action has node type and corresponding params flattened.

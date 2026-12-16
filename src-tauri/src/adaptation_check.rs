@@ -319,11 +319,14 @@ fn portable_scenes(core: &Core, other_template: &image::RgbImage) -> Result<Valu
         .lock()
         .map_err(|e| e.to_string())?
         .insert("source-A".into(), frame_a.clone());
+    let parent = author.create_asset_folder("", "制作方")?;
+    let folder = author.create_asset_folder(&parent, "按钮")?;
     let asset = author.crop(
         "source-A",
         "制作方原始按钮",
         &json!({"x":400,"y":800,"width":120,"height":90}),
         "blackBars",
+        &folder,
     )?;
     let author_asset_id = s(&asset, "id");
     if asset["referenceViewport"] != reference_viewport {
@@ -351,10 +354,13 @@ fn portable_scenes(core: &Core, other_template: &image::RgbImage) -> Result<Valu
             != expected_policy
         || recipient.settings()["screenSource"] != "screenshot"
         || recipient_asset["referenceViewport"] != reference_viewport
+        || recipient_asset["folderPath"] != folder
+        || !recipient.folder_paths()?.contains(&folder)
+        || !recipient.folder_paths()?.contains(&parent)
         || recipient_id == author_asset_id
         || !std::path::Path::new(s(recipient_asset, "path")).starts_with(&recipient.data)
     {
-        return Err("独立接收端没有保留素材来源、重映射路径或制作方取屏策略".into());
+        return Err("独立接收端没有保留素材目录、来源、重映射路径或制作方取屏策略".into());
     }
     let mut assets = HashMap::from([(recipient_id.to_string(), recipient_asset.clone())]);
     let mut scene_b = image::RgbImage::from_pixel(1080, 1440, image::Rgb([0, 0, 0]));

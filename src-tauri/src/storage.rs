@@ -11,7 +11,7 @@ pub struct Store {
 }
 fn versioned(kind: &str, value: &Value) -> Result<Value> {
     let mut value = value.clone();
-    if ["task", "asset", "profile", "schedule", "run", "settings", "ocrTemplate"].contains(&kind) {
+    if ["task", "asset", "assetFolder", "profile", "schedule", "run", "settings", "ocrTemplate"].contains(&kind) {
         if !value.is_object() {
             return Err(format!("{kind} 配置必须为对象"));
         }

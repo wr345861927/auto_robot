@@ -1,5 +1,6 @@
 use crate::{
     core::Core,
+    data_dir::Workspace,
     runtime,
     util::{self, arr, b, n, s, Result},
 };
@@ -80,14 +81,20 @@ pub fn save(core: &Core, mut schedule: Value) -> Result<()> {
         .unwrap_or(Value::Null);
     core.store.put("schedule", s(&schedule, "id"), &schedule)
 }
-pub fn spawn(core: &Arc<Core>) {
-    let weak = Arc::downgrade(core);
+pub fn spawn(workspace: &Arc<Workspace>) {
+    let weak = Arc::downgrade(workspace);
     thread::spawn(move || {
         let mut last = Instant::now();
         let mut cleanup = Instant::now();
         loop {
             thread::sleep(Duration::from_secs(1));
-            let Some(core) = weak.upgrade() else { return };
+            let Some(workspace) = weak.upgrade() else {
+                return;
+            };
+            let Ok(core) = workspace.current() else {
+                // 迁移期间不触发计划，也不清理正在复制的文件。
+                continue;
+            };
             if core.exiting.load(Ordering::SeqCst) {
                 return;
             }

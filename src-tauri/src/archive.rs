@@ -67,7 +67,7 @@ pub fn export(core: &Core, task_id: &str, path: &Path) -> Result<()> {
         if bytes.len() > 30 * 1024 * 1024 {
             return Err(format!(
                 "素材「{}」超过任务包单文件 30MB 限制",
-                s(&asset, "name")
+                crate::assets::label(&asset)
             ));
         }
         total += bytes.len();
@@ -202,10 +202,19 @@ pub fn import(core: &Core, path: &Path) -> Result<Value> {
     util::mkdir(&stage)?;
     let result = (|| {
         let mut assets = HashMap::new();
+        let mut folders = HashSet::new();
         let mut imported_assets = Vec::new();
         let mut verified = 0u64;
         let mut pending = 0u64;
         for mut asset in original_assets {
+            // 只还原被引用素材的相对目录，永远不将它用作磁盘或 ZIP 路径。
+            if let Some(value) = asset.get("folderPath") {
+                let mut path = value.as_str().ok_or("素材目录格式无效")?;
+                crate::assets::validate_folder(path)?;
+                while !path.is_empty() && folders.insert(path.to_owned()) {
+                    path = path.rsplit_once('/').map_or("", |(parent, _)| parent);
+                }
+            }
             let bytes = entries.get(s(&asset, "path")).ok_or("导入包缺少引用图片")?;
             let img = image::load_from_memory(bytes).map_err(|e| format!("导入图片无效: {e}"))?;
             let id = asset_ids.get(s(&asset, "id")).unwrap().clone();
@@ -216,7 +225,7 @@ pub fn import(core: &Core, path: &Path) -> Result<Value> {
                     util::n(&asset, "referenceHeight", 0.0),
                 )
             {
-                return Err(format!("素材「{}」的原始内容区无效", s(&asset, "name")));
+                return Err(format!("素材「{}」的原始内容区无效", crate::assets::label(&asset)));
             }
             let file = stage.join(format!("{id}.png"));
             let target = core.data.join("assets").join(format!("{id}.png"));
@@ -319,7 +328,8 @@ pub fn import(core: &Core, path: &Path) -> Result<Value> {
                 return Err(format!("任务包尚未在制作端准备完整：{}", errors.join("；")));
             }
         }
-        let mut batch = Vec::new();
+        let _guard = core.lock_folder("")?;
+        let mut batch: Vec<_> = folders.into_iter().map(crate::assets::folder_document).collect();
         for (id, asset) in &assets {
             fs::rename(stage.join(format!("{id}.png")), s(asset, "path"))
                 .map_err(|e| e.to_string())?;

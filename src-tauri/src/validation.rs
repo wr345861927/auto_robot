@@ -175,7 +175,7 @@ pub fn portable_errors(
                 {
                     errors.push(format!(
                         "{label}：素材「{}」需要制作方完成校准",
-                        s(asset, "name")
+                        crate::assets::label(asset)
                     ));
                 }
                 if (black_bars || !asset["referenceViewport"].is_null())
@@ -183,7 +183,7 @@ pub fn portable_errors(
                 {
                     errors.push(format!(
                         "{label}：素材「{}」缺少有效原始内容区，请制作方重新采集",
-                        s(asset, "name")
+                        crate::assets::label(asset)
                     ));
                 }
             }

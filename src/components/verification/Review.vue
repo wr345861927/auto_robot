@@ -5,7 +5,8 @@ import { scaleLabel } from '../../matching';
 import { ipc } from '../../store';
 import Icon from '../Icon.vue';
 import Scene from './Scene.vue';
-import AssetCrop from './AssetCrop.vue';
+import AssetImage from '../AssetImage.vue';
+import { assetLabel, assetMatches } from '../../assetLibrary';
 
 const props = defineProps<{
     rows: Row[];
@@ -27,7 +28,7 @@ const tabs = computed(() => [
     { key: 'miss', text: props.rows.some(row => row.error) ? '未找到或异常' : '未找到' }
 ].map(tab => ({ ...tab, total: tab.total ?? props.rows.filter(r => classify(r) === tab.key).length })));
 const shown = computed(() => items.filter(row =>
-    (current.value === 'all' || classify(row) === current.value) && row.name.includes(search.value.trim())
+    (current.value === 'all' || classify(row) === current.value) && assetMatches(row, search.value)
 ));
 const bulk = computed(() => shown.value.filter(row => classify(row) === 'hit'));
 const bulkChecked = computed(() => bulk.value.filter(row => row.chosen).length);
@@ -168,13 +169,13 @@ watch([search, current], () => {
                 </div>
                 <div class="result-list" ref="list" aria-label="本轮结果">
                     <div class="result-row" v-for="row in shown" :key="row.id" :class="{ active: active === row }">
-                        <el-checkbox v-if="classify(row) === 'hit'" v-model="row.chosen" :aria-label="'勾选保存' + row.name" />
+                        <el-checkbox v-if="classify(row) === 'hit'" v-model="row.chosen" :aria-label="'勾选保存' + assetLabel(row)" />
                         <span v-else class="row-icon" :class="classify(row)">
                             <Icon :name="row.skipped ? 'close' : row.phase === 'check' ? 'info' : 'search'" :size="15" />
                         </span>
                         <button class="result-select" type="button" :aria-current="active === row ? 'true' : 'false'" @click="select(row.id)">
-                            <span class="crop-holder" aria-hidden="true"><AssetCrop :item="row" :size="29" :width="34" /></span>
-                            <span class="item-name">{{ row.name }}</span>
+                            <span class="crop-holder" aria-hidden="true"><AssetImage :item="row" :size="29" :width="34" /></span>
+                            <span class="item-name" :title="assetLabel(row)">{{ assetLabel(row) }}</span>
                             <span class="score">{{ scoreOf(row) }}</span>
                             <span class="pill" :class="row.skipped ? 'miss' : classify(row)">{{ status(row) }}</span>
                         </button>
@@ -185,7 +186,7 @@ watch([search, current], () => {
 
             <div v-if="active" class="report-right">
                 <div class="detail-header">
-                    <h3>{{ active.name }}</h3>
+                    <h3 :title="assetLabel(active)">{{ assetLabel(active) }}</h3>
                     <span class="pill" :class="active.skipped ? 'miss' : classify(active)">{{ status(active) }}</span>
                     <div class="page-controls">
                         <button class="close-button back" aria-label="上一个素材" :disabled="index === 0" @click="next(-1)"><Icon name="chevron" :size="15" /></button>
@@ -205,7 +206,7 @@ watch([search, current], () => {
                     <div class="facts">
                         <div class="compare">
                             <div>
-                                <div class="swatch"><AssetCrop :item="active" :size="62" :width="92" /></div>
+                                <div class="swatch"><AssetImage :item="active" :size="62" :width="92" /></div>
                                 <span>原图 {{ active.width }} × {{ active.height }}</span>
                             </div>
                             <Icon name="arrow" :size="15" />
@@ -250,7 +251,7 @@ watch([search, current], () => {
                 </div>
 
                 <div v-else class="missing-detail">
-                    <div class="swatch"><AssetCrop :item="active" :size="84" :width="144" /></div>
+                    <div class="swatch"><AssetImage :item="active" :size="84" :width="144" /></div>
                     <h3>{{ active.error ? '无法验证' : active.score ? '最佳分数 ' + scoreOf(active) : '本次未找到' }}</h3>
                     <p v-if="scaleLabel(active.detail)">最佳候选 · {{ scaleLabel(active.detail) }}</p>
                     <p>{{ description }}</p>
