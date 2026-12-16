@@ -1,5 +1,5 @@
 """Independent asset matches against a shared, immutable device frame."""
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from hashlib import sha256
 from pathlib import Path
 import sys
@@ -12,6 +12,8 @@ if not getattr(sys, "frozen", False):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "vision"))
 from template_matching import content_bounds, distinct
 from scale_search import Frame, Pattern
+from frame_changes import changed_regions, region_search, update_reference
+from scale_learning import FolderScales, scale_group
 
 REVIEW = 0.85
 RELIABLE = 0.95
@@ -31,6 +33,8 @@ class Template:
     def __init__(self, asset, size):
         self.id = asset["id"]
         self.black = asset["blackBars"]
+        self.folder = asset.get("folderPath")
+        self.digest = asset.get("digest")
         self.size = size
         self.reference = tuple(asset[name] if asset.get(name) is not None else fallback
                                for name, fallback in zip(("referenceWidth", "referenceHeight"), size))
@@ -44,10 +48,10 @@ class Template:
                     and 0 <= viewport.get("y", -1) <= rh - viewport["height"]):
                 raise ValueError("缺少有效的原始内容区，请在制作设备上重新截取。")
             self.reference = viewport["width"], viewport["height"]
-        if not asset.get("digest"):
+        if not self.digest:
             raise ValueError("素材不存在或文件过大，请重新导入。")
         data = Path(asset["path"]).read_bytes()
-        if sha256(data).hexdigest() != asset["digest"]:
+        if sha256(data).hexdigest() != self.digest:
             raise ValueError("素材文件已变更，请重新验证。")
         color = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
         if color is None or color.shape[0] * color.shape[1] > 40_000_000:
@@ -56,11 +60,12 @@ class Template:
         self.pattern = Pattern(gray, self.id, asset.get("matchMode", "smart"), asset.get("mask"))
         self.manual = [(factor, factor) for factor in asset.get("scales", [1.])]
         self.hints = asset.get("scaleHints", [])
+        self.had_candidates = False
+        self.last_learned = None
 
-    def match(self, frame, viewport, cancelled):
-        if self.black and not viewport:
+    def match(self, frame, area, cancelled, learned, locate):
+        if not area:
             return None
-        area = viewport if self.black else {"x": 0, "y": 0, "width": self.size[0], "height": self.size[1]}
         rx = area["width"] / self.reference[0]
         ry = area["height"] / self.reference[1]
         scales = [(1., 1.), (rx, rx), (ry, ry), (rx, ry)]
@@ -68,9 +73,15 @@ class Template:
             scales = self.manual
         hint = next((entry for entry in self.hints if entry["width"] == self.size[0]
                      and entry["height"] == self.size[1] and entry["viewport"] == area), None)
-        best, candidates = self.pattern.search(frame, scales, REVIEW, 8, hint, cancelled, batch=True)
+        # 局部结果只用于排除未命中。候选和接近阈值的结果都在整帧上重新评分和查重。
+        options = dict(batch=True, learned=learned)
+        best, candidates = self.pattern.search(frame, scales, REVIEW, 8, hint, cancelled, locate=locate, **options)
+        if locate and not cancelled() and (candidates or best["score"] >= REVIEW - 0.01):
+            best, candidates = self.pattern.search(frame, scales, REVIEW, 8, hint, cancelled, **options)
         if cancelled():
             return None
+        self.had_candidates = bool(candidates)
+        self.last_learned = learned
         boxes = []
         for item in candidates:
             rect = item["bounds"]
@@ -87,12 +98,20 @@ class Template:
 
 
 class Matcher:
-    def __init__(self, assets, size, update, cancelled):
+    def __init__(self, assets, size, update, cancelled, samples=()):
         self.pending = {}
         self.results = {}
         self.update = update
         self.cancelled = cancelled
         self.threads = concurrency(len(assets), size[0] * size[1])
+        self.screen = {"x": 0, "y": 0, "width": size[0], "height": size[1]}
+        self.scales = FolderScales(size, samples)
+        self.previous = None
+        self.viewport = None
+        self.seen = set()
+        self.duplicates = 0
+        self.regional = 0
+        self.learned_hits = 0
         for asset in assets:
             if cancelled():
                 break
@@ -108,6 +127,33 @@ class Matcher:
         self.update(key, {"error": message})
         self.pending.pop(key, None)
 
+    def stats(self):
+        return dict(duplicateFrames=self.duplicates, regionalFrames=self.regional,
+                    learnedGroups=len(self.scales.preferred), learnedHits=self.learned_hits)
+
+    def accept(self, template, group, match, save):
+        key = template.id
+        unique = len(match["boxes"]) == 1
+        reliable = unique and match["score"] >= RELIABLE and not match.get("requiresReview")
+        rank = (unique, reliable, match["score"])
+        if rank <= self.results.get(key, (False, False, 0.)):
+            return
+        self.results[key] = rank
+        if match["boxes"]:
+            save(key, match)
+        else:
+            self.update(key, match)
+        if reliable:
+            if group and not self.cancelled():
+                previous = self.scales.preferred.get(group)
+                self.scales.observe(group, template.digest, match["scaleX"], match["scaleY"])
+                if self.scales.preferred.get(group) != previous:
+                    # 返回先前页面时，新倍率可能找回上次漏掉的素材。
+                    self.seen.clear()
+                if match.get("method") == "learned":
+                    self.learned_hits += 1
+            del self.pending[key]
+
     def match(self, picture, save):
         viewport = None
         if any(template.black for template in self.pending.values()):
@@ -118,35 +164,56 @@ class Matcher:
                 pass
         gray = cv2.cvtColor(picture, cv2.COLOR_BGR2GRAY)
         gray.flags.writeable = False
+        # 只缓存本轮实际检查过的画面。跳过重复帧时，变化基准仍是上次完成搜索的帧。
+        signature = (sha256(gray).digest(), tuple(sorted(viewport.items())) if viewport else None)
+        if signature in self.seen:
+            self.duplicates += 1
+            return
+        regions = changed_regions(self.previous, gray) if self.viewport == viewport else None
+        if regions == ():
+            self.duplicates += 1
+            return
+        locate = region_search(gray.shape, regions) if regions else None
         frame = Frame(gray)
-        # A barrier between frames prevents a reliable hit ever being resubmitted.
-        jobs = {self.pool.submit(template.match, frame, viewport, self.cancelled): key
-                for key, template in self.pending.items()}
-        for job in as_completed(jobs):
+        # 限制在途工作量，同一张画面后续派发的素材也能用到刚学会的倍率。
+        remaining = list(reversed(self.pending.values()))
+        jobs = {}
+        used_regions = False
+        while remaining or jobs:
             if self.cancelled():
                 for future in jobs:
                     future.cancel()
                 return
-            key = jobs[job]
-            try:
-                match = job.result()
-            except Exception as exc:
-                self.fail(key, exc)
-                continue
-            if not match:
-                continue
-            unique = len(match["boxes"]) == 1
-            reliable = unique and match["score"] >= RELIABLE and not match.get("requiresReview")
-            rank = (unique, reliable, match["score"])
-            if rank <= self.results.get(key, (False, False, 0.)):
-                continue
-            self.results[key] = rank
-            if match["boxes"]:
-                save(key, match)
-            else:
-                self.update(key, match)
-            if reliable:
-                del self.pending[key]
+            while remaining and len(jobs) < self.threads * 2:
+                template = remaining.pop()
+                area = viewport if template.black else self.screen
+                group = None
+                if template.pattern.mode == "smart":
+                    group = scale_group(template.folder, template.black, area)
+                learned = self.scales.preferred.get(group)
+                probe = None
+                # 倍率变化或上次已有候选时重查整屏，防止漏掉两个相似位置中剩下的一个。
+                if locate and area and not template.had_candidates and template.last_learned == learned:
+                    probe = locate
+                    used_regions = True
+                job = self.pool.submit(template.match, frame, area, self.cancelled, learned, probe)
+                jobs[job] = template, group
+            completed, _ = wait(jobs, return_when=FIRST_COMPLETED)
+            for job in completed:
+                template, group = jobs.pop(job)
+                try:
+                    match = job.result()
+                except Exception as exc:
+                    self.fail(template.id, exc)
+                    continue
+                if match and not self.cancelled():
+                    self.accept(template, group, match, save)
+        if not self.cancelled():
+            self.previous = update_reference(self.previous, gray, regions)
+            self.viewport = viewport
+            self.seen.add(signature)
+            if used_regions:
+                self.regional += 1
 
     def close(self):
         self.pool.shutdown(wait=True, cancel_futures=True)

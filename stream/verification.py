@@ -71,10 +71,13 @@ class Selector:
 
     def add(self, index, frame, timestamp):
         small = frame.reformat(width=200, height=360, format="gray").to_ndarray()
-        # H.264 may re-encode a stationary page with tiny luminance changes.
-        # Compare against the last distinct picture so gradual changes accumulate.
+        # 缩略图相似只影响代表帧选择。原始像素有变化时仍参与补扫，避免漏掉短暂的小图标。
         if self.last_distinct is not None and cv2.norm(small, self.last_distinct, cv2.NORM_INF) <= 3:
-            return True
+            previous = self.previous[1]
+            if frame.format.name != previous.format.name:
+                return False
+            return all(np.array_equal(np.frombuffer(left, np.uint8), np.frombuffer(right, np.uint8))
+                       for left, right in zip(previous.planes, frame.planes))
         self.last_distinct = small
         if self.previous is None:
             self.keep(index, frame)
@@ -149,6 +152,11 @@ class Session:
             return self.previous_time
         return self.previous_time + time.monotonic() - self.started
 
+    def optimization_stats(self):
+        fields = self.matcher.stats() if self.matcher else {}
+        fields["duplicateFrames"] = fields.get("duplicateFrames", 0) + len(self.duplicates)
+        return fields
+
     def heartbeat(self):
         while not self.done.wait(0.35):
             if self.elapsed() >= MAX_SECONDS and not self.finish.is_set():
@@ -164,7 +172,7 @@ class Session:
                           backlog=max(0, len(self.selected) - len(self.scanned)), progress=self.progress)
             if self.matcher:
                 fields["threads"] = min(len(self.matcher.pending), self.matcher.threads)
-            emit(**fields)
+            emit(**fields, **self.optimization_stats())
 
     def keep(self, index, frame):
         if index in self.selected or index in self.duplicates:
@@ -226,7 +234,8 @@ class Session:
 
     def inspect(self, index, frame, dense=False):
         if not self.matcher:
-            self.matcher = Matcher(self.spec["assets"], self.size, self.update, self.interrupted)
+            self.matcher = Matcher(self.spec["assets"], self.size, self.update, self.interrupted,
+                                   self.spec.get("scaleSamples", []))
             emit(threads=self.matcher.threads)
         if not self.matcher.pending or self.interrupted():
             return
@@ -432,7 +441,8 @@ class Session:
             for _, path in self.segments:
                 path.unlink(missing_ok=True)
         emit(phase="cancelled" if self.cancel.is_set() else "done", elapsed=round(self.elapsed(), 2),
-             kept=len(self.selected), frames=len(self.times), reason=self.reason, incomplete=self.skip.is_set())
+             kept=len(self.selected), frames=len(self.times), reason=self.reason, incomplete=self.skip.is_set(),
+             **self.optimization_stats())
 
 
 def run_verification(args, stream, decoder, video_size):

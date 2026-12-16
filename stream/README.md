@@ -46,6 +46,14 @@ simulator and mock ADB commands: they do not access Android devices or run a tas
 Real-device acceptance still needs FPS, OCR accuracy, orientation changes, reconnect,
 temperature and cancellation checks on the user's phone.
 
+## 自动验证
+
+`--verify` 的每轮进程独立维护以下状态，不影响普通视频取帧、任务匹配和 OCR。
+
+- 智能适配先使用素材自己的历史倍率，再尝试同目录的常用倍率。样本按设备、分辨率、黑边模式和内容区隔离，按图片 SHA-256 去重。最近 16 个不同样本中，至少 3 个且不少于三分之二的样本在横纵两轴上都与中位数相差不超过 3% 时，使用这批相近样本的中位数。只有原图分数达到 95%、单位置且无需复核的命中可加入。当前轮次按派发顺序使用已有结果，下一轮从已保存的本机记录中重新核对图片指纹。
+- 重复帧在本轮内跳过。缩略图仅用于选取代表帧，补扫仍检查原始像素的变化。对分散的轻微编码噪声进行过滤，未重查的区域沿用上次检查的像素作比较基准。切换内容区、变化过大或过于分散时重新检查整帧。
+- 局部搜索在共享图像的各级分辨率上按模板大小扩展窗口。上次已有候选或学习倍率改变时重新搜索整屏。局部候选和接近门槛的结果也要经过整屏搜索，不能直接作为校准证据。临时视频仍保留到补扫和动态蒙版分析完成。
+
 ## Video transport diagnostics
 
 Debug builds write request IDs, stage timings, response sizes and worker stderr to

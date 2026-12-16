@@ -29,6 +29,7 @@ export function parseScales(text: string) {
 const methods: Record<string, string> = {
     ...matchModes,
     cached: '历史倍率',
+    learned: '同目录学习倍率',
     geometry: '分辨率适配',
     sweep: '多尺度搜索',
     refined: '精细搜索',

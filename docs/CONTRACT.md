@@ -34,6 +34,7 @@ The end node also accepts `status: "failed"` to terminate the entire run with it
 - `save_profile {profile}`; `save_settings {settings}`
 - `crop_asset {frameId,name,rect}` -> AssetDefinition; `import_asset {path}` -> AssetDefinition; `asset_image {id}` -> data URL string; `delete_asset {id}`
 - `inspect_frame {frameId,kind,params}` supports `match`, `ocr`, `smartOcr` and `geometry`. A successful image match marks assets verified for frame dimensions.
+- `verification_status {id}` may report per-pass `learnedGroups`, `learnedHits`, `duplicateFrames` and `regionalFrames`. A regional frame used a change-region search for at least one asset. The stream worker accepts optional per-asset `folderPath` and per-pass `scaleSamples` in its verification manifest. Smart verification can return `method: "learned"` for a folder scale. Only full-frame results can supply evidence. Existing save and manual review rules apply.
 - `list_ocr_templates {}`, `save_ocr_template {name,params}`, `delete_ocr_template {id}` manage local `ocrTemplate` documents. Saving copies the name, output, columns and field bindings. Each task keeps its own configuration when a template is deleted or a task package is transferred.
 - `save_schedule {schedule}`; `delete_schedule {id}`
 - `start_run {taskId,serial,stepMode:false}` -> run ID; `control_run {runId,action}` (`pause`,`resume`,`step`,`stop`); `stop_all {}`

@@ -76,7 +76,16 @@ fn area(viewport: &Value) -> Value {
     rect
 }
 
-pub fn hints(store: &Store, id: &str, serial: &str, digest: &str) -> Vec<Value> {
+fn read_hint(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
+    let raw: String = row.get(2)?;
+    let viewport: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
+    Ok(json!({
+        "width": row.get::<_, i64>(0)?, "height": row.get::<_, i64>(1)?,
+        "viewport": viewport, "x": row.get::<_, f64>(3)?, "y": row.get::<_, f64>(4)?
+    }))
+}
+
+fn hints(store: &Store, id: &str, serial: &str, digest: &str) -> Vec<Value> {
     let Ok(db) = store.connection.lock() else {
         return vec![];
     };
@@ -86,17 +95,29 @@ pub fn hints(store: &Store, id: &str, serial: &str, digest: &str) -> Vec<Value> 
     ) else {
         return vec![];
     };
-    let Ok(rows) = query.query_map(params![id, serial, digest], |row| {
-        let raw: String = row.get(2)?;
-        let viewport: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
-        Ok(json!({
-            "width": row.get::<_, i64>(0)?, "height": row.get::<_, i64>(1)?,
-            "viewport": viewport, "x": row.get::<_, f64>(3)?, "y": row.get::<_, f64>(4)?
-        }))
-    }) else {
+    let Ok(rows) = query.query_map(params![id, serial, digest], read_hint) else {
         return vec![];
     };
     rows.filter_map(|entry| entry.ok()).collect()
+}
+
+// 一轮批量验证只读取一次设备历史，文件指纹在释放数据库锁后核对。
+pub fn device_hints(store: &Store, serial: &str) -> Vec<(String, String, Value)> {
+    let Ok(db) = store.connection.lock() else {
+        return vec![];
+    };
+    let Ok(mut query) = db.prepare_cached(
+        "SELECT width, height, viewport, sx, sy, asset, digest FROM match_hints
+         WHERE device=?1 ORDER BY rowid DESC",
+    ) else {
+        return vec![];
+    };
+    let Ok(rows) = query.query_map([serial], |row| {
+        Ok((row.get(5)?, row.get(6)?, read_hint(row)?))
+    }) else {
+        return vec![];
+    };
+    rows.flatten().collect()
 }
 
 pub fn lookup(

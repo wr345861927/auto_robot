@@ -38,6 +38,10 @@ interface Progress {
     frames?: number;
     bytes?: number;
     threads?: number;
+    learnedGroups?: number;
+    learnedHits?: number;
+    duplicateFrames?: number;
+    regionalFrames?: number;
     progress?: number;
     backlog?: number;
     problem?: string;

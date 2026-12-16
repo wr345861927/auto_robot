@@ -468,6 +468,9 @@
 .asset-verification .report-info {
     font-size: 12px;
     color: var(--app-muted);
+    min-width: 0;
+    text-align: right;
+    line-height: 1.6;
 }
 .asset-verification .report-main {
     display: grid;
@@ -940,7 +943,7 @@
 .asset-verification .progress {
     flex-shrink: 0;
 }
-.asset-verification .report-info {
+.asset-verification .report-info > div {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

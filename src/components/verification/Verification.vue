@@ -37,6 +37,20 @@ const dimensions = computed(() => stats.value.width ? stats.value.width + ' × '
 const step = computed(() => isSetup.value ? 1 : isReview.value ? 3 : 2);
 const progress = computed(() => isScan.value ? stats.value.progress ?? 0
     : Math.round(found.value.length * 100 / Math.max(1, count.value)));
+const optimization = computed(() => {
+    const { learnedGroups, learnedHits, duplicateFrames, regionalFrames } = stats.value;
+    const parts: string[] = [];
+    if (learnedGroups || learnedHits) {
+        parts.push(learnedHits ? '学习倍率命中 ' + learnedHits + ' 项' : '已学习 ' + learnedGroups + ' 组倍率');
+    }
+    if (duplicateFrames) {
+        parts.push('跳过重复画面 ' + duplicateFrames + ' 帧');
+    }
+    if (regionalFrames) {
+        parts.push('局部检查 ' + regionalFrames + ' 帧');
+    }
+    return parts.join(' · ');
+});
 const headline = computed(() => {
     if (isReview.value) {
         return '验证结果';
@@ -156,7 +170,7 @@ watch(phase, () => {
                     </button>
                 </div>
                 <p class="sub" v-if="single">采集一张设备截图，验证这张图中出现的素材。不会录屏。</p>
-                <p class="sub" v-else>开始后操作手机，依次打开目标页面。全部可靠命中时自动结束。</p>
+                <p class="sub" v-else>依次打开目标页面。自动跳过重复画面，局部变化时优先检查变化区域。</p>
                 <div class="field">
                     <label for="device-input">验证设备</label>
                     <el-select id="device-input" placeholder="请选择在线设备" v-model="device" :disabled="fromReview" aria-label="验证设备">
@@ -183,6 +197,7 @@ watch(phase, () => {
                     <div>
                         <b>{{ fromReview ? '仅补采所选素材' : '首次可靠命中即停止查找该素材' }}</b>
                         <p>{{ fromReview ? '上轮的命中和勾选都会保留。' : '原图匹配分数达到 95% 且位置唯一时预选，保存后才更新素材库。' }}</p>
+                        <p v-if="matchMode === 'smart'">同目录有 3 张不同图片可靠命中且倍率接近时，优先尝试该倍率。未命中会继续搜索其他倍率。</p>
                     </div>
                 </div>
             </section>
@@ -234,7 +249,7 @@ watch(phase, () => {
             </section>
         </div>
 
-        <Review v-else :rows="queued" :summary="summary" :elapsed="elapsed" :kept="kept" :single="single"
+        <Review v-else :rows="queued" :summary="summary" :optimization="optimization" :elapsed="elapsed" :kept="kept" :single="single"
             :round="round"
             @zoom="showLarge" @supplement="supplement" />
 
@@ -247,7 +262,7 @@ watch(phase, () => {
                 </el-button>
             </template>
             <template v-else-if="busy">
-                <span class="footer-caption">{{ stats.reason || (isLive ? '结束后仅补扫尚未可靠命中的素材' : '无需继续操作设备') }}</span>
+                <span class="footer-caption">{{ stats.reason || optimization || (isLive ? '结束后仅补扫尚未可靠命中的素材' : '无需继续操作设备') }}</span>
                 <el-button link class="discard" @click="discard">放弃验证</el-button>
                 <el-button v-if="phase === 'paused'" @click="action('finish')">用已有画面验证</el-button>
                 <el-button v-if="phase === 'paused'" type="primary" @click="action('reconnect')">重新连接</el-button>

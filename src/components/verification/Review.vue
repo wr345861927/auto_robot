@@ -11,6 +11,7 @@ import { assetLabel, assetMatches } from '../../assetLibrary';
 const props = defineProps<{
     rows: Row[];
     summary: string;
+    optimization: string;
     elapsed: number;
     kept: number;
     single: boolean;
@@ -150,9 +151,10 @@ watch([search, current], () => {
                     {{ tab.text }} {{ tab.total }}
                 </button>
             </div>
-            <span class="report-info">
-                {{ round > 1 ? '第 ' + round + ' 轮 · ' : '' }}{{ summary }} · {{ single ? '单张截图' : stamp(elapsed) + ' · ' + kept + ' 帧' }}
-            </span>
+            <div class="report-info">
+                <div>{{ round > 1 ? '第 ' + round + ' 轮 · ' : '' }}{{ summary }} · {{ single ? '单张截图' : stamp(elapsed) + ' · ' + kept + ' 帧' }}</div>
+                <div v-if="optimization" :title="optimization">{{ optimization }}</div>
+            </div>
         </div>
         <div class="report-main" @keydown.up.prevent="next(-1)" @keydown.down.prevent="next(1)">
             <div class="report-left">

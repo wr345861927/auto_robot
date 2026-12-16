@@ -135,7 +135,9 @@ class Pattern:
 
         self.reduced = reduce_image
 
-    def search(self, frame, scales, threshold, limit, hint=None, cancelled=lambda: False, batch=False):
+    def search(self, frame, scales, threshold, limit, hint=None, cancelled=lambda: False, batch=False,
+               learned=None, locate=None):
+        locate = locate or peaks
         source = frame.gray
         height, width = source.shape
         th, tw = self.gray.shape
@@ -169,7 +171,7 @@ class Pattern:
                 actual = scaled_template(self.gray, w, h, self.name)
             except ValueError:
                 return
-            for rank, score, (x, y) in peaks(source, actual, max(2, limit)):
+            for rank, score, (x, y) in locate(source, actual, max(2, limit)):
                 if not math.isfinite(score):
                     break
                 rect = {"x": x, "y": y, "width": w, "height": h}
@@ -217,7 +219,12 @@ class Pattern:
             template = self.reduced(sw, sh)
             if template is None:
                 return
-            _, score, (x, y) = next(peaks(small, template, 1))
+            _, score, (x, y) = next(locate(small, template, 1))
+            if method == "learned":
+                # 学习倍率独立试探，不占用原有候选名额。缩略尺寸相同的不同原图倍率仍可回退。
+                if score >= 0.55:
+                    full(sx, sy, method)
+                return
             center_x = (x + sw / 2) * width / small.shape[1]
             center_y = (y + sh / 2) * height / small.shape[0]
             rect = {"x": round(center_x - w / 2), "y": round(center_y - h / 2), "width": w, "height": h}
@@ -269,6 +276,8 @@ class Pattern:
             preferred = []
             if hint:
                 preferred.append((hint["x"], hint["y"], "cached"))
+            if batch and learned:
+                preferred.append((*learned, "learned"))
             for sx, sy in scales:
                 preferred.append((sx, sy, "original" if sx == sy == 1 else "geometry"))
             for sx, sy, method in preferred:

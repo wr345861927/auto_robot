@@ -101,6 +101,74 @@ fn black_bar_assets(tasks: &HashMap<String, Value>, scope: Option<&str>) -> Hash
     ids
 }
 
+fn verification_scales(
+    core: &Core,
+    serial: &str,
+    assets: &HashMap<String, Value>,
+    snapshots: &HashMap<String, Snapshot>,
+    black: &HashSet<String>,
+    manifest: &mut [Value],
+) -> Vec<Value> {
+    let folders: HashSet<_> = snapshots
+        .values()
+        .map(|item| s(&item.document, "folderPath"))
+        .collect();
+    let mut personal: HashMap<String, Vec<Value>> = HashMap::new();
+    let mut samples = Vec::new();
+    let mut groups = HashMap::new();
+    for (id, digest, mut hint) in matching::device_hints(&core.store, serial) {
+        if let Some(snapshot) = snapshots.get(&id) {
+            if snapshot.digest.as_ref() == Some(&digest) {
+                personal.entry(id).or_default().push(hint);
+            }
+            continue;
+        }
+        let Some(asset) = assets.get(&id) else {
+            continue;
+        };
+        let folder = s(asset, "folderPath");
+        let last = &asset["matchHistory"][0];
+        // 只复用已保存且与该设备倍率相符的原图命中，人工复核和综合分数不参与学习。
+        if !folders.contains(folder)
+            || !b(asset, "calibrated")
+            || s(asset, "verifiedAt").is_empty()
+            || b(last, "reviewed")
+            || !last["pixelScore"].is_null()
+            || n(last, "score", 0.) < 0.95
+            || (n(last, "scaleX", 0.) - n(&hint, "x", 0.)).abs() > 1e-8
+            || (n(last, "scaleY", 0.) - n(&hint, "y", 0.)).abs() > 1e-8
+        {
+            continue;
+        }
+        let bars = black.contains(&id) || asset["referenceViewport"].is_object();
+        let group = (
+            folder,
+            bars,
+            hint["width"].as_i64(),
+            hint["height"].as_i64(),
+            hint["viewport"].to_string(),
+        );
+        let seen = groups.entry(group).or_insert_with(HashSet::new);
+        if seen.len() >= 16
+            || seen.contains(&digest)
+            || fingerprint(asset).as_ref() != Some(&digest)
+        {
+            continue;
+        }
+        hint["folderPath"] = json!(folder);
+        hint["blackBars"] = json!(bars);
+        hint["digest"] = json!(digest);
+        seen.insert(digest);
+        samples.push(hint);
+    }
+    for item in manifest {
+        if let Some(hints) = personal.remove(s(item, "id")) {
+            item["scaleHints"] = json!(hints);
+        }
+    }
+    samples
+}
+
 impl Manager {
     pub fn new(data: &Path) -> Self {
         let root = data.join("verification");
@@ -174,22 +242,16 @@ impl Manager {
             }
             let asset = assets.get(&id).ok_or("素材已移除，请刷新素材库")?;
             if b(asset, "calibrated") {
-                return Err(format!("「{}」已校准，请刷新素材库", crate::assets::label(asset)));
+                return Err(format!(
+                    "「{}」已校准，请刷新素材库",
+                    crate::assets::label(asset)
+                ));
             }
             let digest = fingerprint(asset);
-            let hints = if options.mode == "smart" {
-                matching::hints(
-                    &core.store,
-                    &id,
-                    &serial,
-                    digest.as_deref().unwrap_or_default(),
-                )
-            } else {
-                vec![]
-            };
             manifest.push(json!({
                 "mask":matching::mask(asset)?,
-                "matchMode":options.mode, "scales":options.scales, "scaleHints":hints,
+                "matchMode":options.mode, "scales":options.scales, "scaleHints":[],
+                "folderPath":s(asset, "folderPath"),
                 "id": id, "path": asset["path"], "digest": digest,
                 "referenceWidth": asset["referenceWidth"], "referenceHeight": asset["referenceHeight"],
                 "referenceViewport": asset["referenceViewport"],
@@ -206,6 +268,11 @@ impl Manager {
         if snapshots.is_empty() {
             return Err("范围内没有待校准素材".into());
         }
+        let samples = if options.mode == "smart" {
+            verification_scales(core, &serial, &assets, &snapshots, &black, &mut manifest)
+        } else {
+            vec![]
+        };
         let mut command = core
             .streams
             .command(&serial, &core.adb().path, 10, !single)?;
@@ -243,7 +310,9 @@ impl Manager {
             .map_err(|e| format!("无法启动验证引擎，请更新视频组件。{e}"))?;
         let mut input = child.stdin.take().ok_or("验证引擎输入不可用")?;
         let output = child.stdout.take().ok_or("验证引擎输出不可用")?;
-        let spec = json!({"directory":pass.folder, "single":single,"assets":manifest});
+        let spec = json!({
+            "directory":pass.folder, "single":single, "assets":manifest, "scaleSamples":samples
+        });
         if writeln!(input, "{spec}").is_err() {
             let _ = child.kill();
             let _ = child.wait();
