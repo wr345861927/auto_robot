@@ -307,6 +307,34 @@
 .asset-verification .field .el-select .el-select__wrapper {
     min-height: 36px;
 }
+.asset-verification .video-input {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    min-height: 36px;
+    padding: 0 12px;
+    border: 1px solid var(--el-input-border-color);
+    border-radius: var(--el-border-radius-base);
+    background: white;
+    color: var(--app-accent);
+    text-align: left;
+    font-size: 13px;
+}
+.asset-verification .video-input:hover {
+    border-color: var(--app-accent);
+}
+.asset-verification .video-input span,
+.asset-verification .video-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--app-ink);
+}
+.asset-verification .video-name {
+    max-width: 72%;
+}
 .asset-verification .scope-preview {
     display: flex;
     gap: 8px;

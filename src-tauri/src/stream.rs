@@ -375,6 +375,26 @@ impl Streams {
         slots.remove(&serial);
         result
     }
+    pub(crate) fn worker_command(&self) -> Result<Command> {
+        let mut command = if let Some(python) = std::env::var_os("AUTO_ROBOT_STREAM_PYTHON") {
+            let mut command = Command::new(python);
+            command.arg(self.source.join("stream/worker.py"));
+            command
+        } else {
+            let parent = std::env::current_exe().map_err(|e| e.to_string())?;
+            let executable = parent.parent().unwrap().join("stream-worker.exe");
+            let executable = if executable.is_file() || !cfg!(debug_assertions) {
+                executable
+            } else {
+                self.source
+                    .join("stream/dist/stream-worker/stream-worker-x86_64-pc-windows-msvc.exe")
+            };
+            Command::new(executable)
+        };
+        command.env("PYTHONIOENCODING", "utf-8");
+        util::hide(&mut command);
+        Ok(command)
+    }
     pub(crate) fn command(
         &self,
         serial: &str,
@@ -391,21 +411,7 @@ impl Streams {
         if requires_video && !server.is_file() {
             return Err("视频流组件缺失，请重新安装或运行 build-stream.ps1".into());
         }
-        let mut command = if let Some(python) = std::env::var_os("AUTO_ROBOT_STREAM_PYTHON") {
-            let mut command = Command::new(python);
-            command.arg(self.source.join("stream/worker.py"));
-            command
-        } else {
-            let parent = std::env::current_exe().map_err(|e| e.to_string())?;
-            let executable = parent.parent().unwrap().join("stream-worker.exe");
-            let executable = if executable.is_file() || !cfg!(debug_assertions) {
-                executable
-            } else {
-                self.source
-                    .join("stream/dist/stream-worker/stream-worker-x86_64-pc-windows-msvc.exe")
-            };
-            Command::new(executable)
-        };
+        let mut command = self.worker_command()?;
         command.args([
             "--adb",
             &adb.to_string_lossy(),
@@ -416,7 +422,6 @@ impl Streams {
             "--fps",
             &fps.to_string(),
         ]);
-        command.env("PYTHONIOENCODING", "utf-8");
         if let Some(path) = trace_path() {
             command.env("AUTO_ROBOT_STREAM_LOG", path);
         }
@@ -424,7 +429,6 @@ impl Streams {
             "spawn",
             json!({"program":command.get_program().to_string_lossy(),"args":command.get_args().map(|v|v.to_string_lossy().into_owned()).collect::<Vec<_>>()}),
         );
-        util::hide(&mut command);
         Ok(command)
     }
     fn spawn(&self, serial: &str, adb: &Path, fps: u64) -> Result<Worker> {

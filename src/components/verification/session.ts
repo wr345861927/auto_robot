@@ -1,12 +1,14 @@
 import { computed, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import { open } from '@tauri-apps/plugin-dialog';
 import type { MatchMode, ScaleInfo } from '../../matching';
 import { referencedAssets } from '../../calibration';
-import { ipc, useAppStore } from '../../store';
+import { attempt, ipc, native, useAppStore } from '../../store';
 import type { AssetDefinition, Rect } from '../../types';
 
-type Phase = 'library' | 'setup' | 'starting' | 'live' | 'paused' | 'snapshot' | 'drain' | 'scan' | 'review';
-type Mode = 'single' | 'continuous';
+type Phase = 'library' | 'setup' | 'starting' | 'live' | 'paused' | 'snapshot' | 'video' | 'drain' | 'scan' | 'review';
+type Mode = 'single' | 'continuous' | 'video';
+export const VIDEO_EXTENSIONS = ['mp4', 'mov', 'm4v', '3gp', 'mkv', 'webm', 'avi'];
 interface Detail extends ScaleInfo {
     requiresReview?: boolean;
     pixelScore?: number;
@@ -33,8 +35,11 @@ interface Progress {
     width?: number;
     height?: number;
     preview?: string;
+    previewTime?: number;
     kept?: number;
     elapsed?: number;
+    duration?: number;
+    videoBytes?: number;
     frames?: number;
     bytes?: number;
     threads?: number;
@@ -59,6 +64,7 @@ export interface Row extends AssetDefinition {
     skipped: boolean;
     round: number;
     passId: string;
+    videoName?: string;
     time: number;
     boxes: Rect[];
     frameWidth: number;
@@ -68,9 +74,11 @@ export interface Row extends AssetDefinition {
     other: boolean;
 }
 
-export function stamp(seconds: number) {
+export function stamp(seconds: number, precise = false): string {
     const part = (value: number) => String(Math.floor(value)).padStart(2, '0');
-    return part(seconds / 60) + ':' + part(seconds % 60);
+    const ms = Math.round(seconds * 1000);
+    const time = part(ms / 60000) + ':' + part(ms / 1000 % 60);
+    return precise ? time + '.' + String(ms % 1000).padStart(3, '0') : time;
 }
 
 export function scoreOf(row: Row) {
@@ -141,6 +149,11 @@ export function useVerification(props: { filtered: AssetDefinition[]; scopeName:
     const matchMode = ref<MatchMode>('smart');
     const scales = ref([1]);
     const device = ref('');
+    const deviceLocked = ref(false);
+    const videoPath = ref('');
+    const picking = ref(false);
+    const isVideo = computed(() => mode.value === 'video');
+    const videoName = computed(() => videoPath.value.split(/[\\/]/).pop() || '');
     const range = ref('all');
     const taskId = ref<string>();
     const specified = ref<string[]>([]);
@@ -166,13 +179,15 @@ export function useVerification(props: { filtered: AssetDefinition[]; scopeName:
     const elapsed = computed(() => stats.value.elapsed ?? 0);
     const kept = computed(() => stats.value.kept ?? 0);
     const size = computed(() => (stats.value.bytes ?? 0) / 1048576);
-    const warning = computed(() => size.value >= 230.4 || elapsed.value >= 270);
+    const warning = computed(() => mode.value === 'continuous' && (size.value >= 230.4 || elapsed.value >= 270));
     const deviceNames = computed(() => Object.fromEntries(app.connected.map(item => {
         const name = app.profiles.find(profile => profile.serial === item.serial)?.name || item.model;
         return [item.serial, name && name !== item.serial ? name + ' · ' + item.serial : item.serial];
     })));
     const online = computed(() => app.connected.some(item => item.serial === device.value));
     const occupied = computed(() => app.running.some(run => run.deviceSerial === device.value));
+    const source = computed(() => isVideo.value ? { videoPath: videoPath.value } : { serial: device.value });
+    const ready = computed(() => isVideo.value ? !!videoPath.value : online.value && !occupied.value);
     const scopes = computed(() => {
         if (fromReview.value) {
             const ids = new Set(specified.value);
@@ -193,24 +208,56 @@ export function useVerification(props: { filtered: AssetDefinition[]; scopeName:
         return rows;
     });
     const targets = computed(() => scopes.value.find(item => item.key === range.value)?.rows ?? []);
+    const canStart = computed(() => phase.value === 'setup' && ready.value && !!targets.value.length
+        && !!scales.value.length && !previewing.value && !picking.value && (!isVideo.value || !!stats.value.preview));
     const passes = new Set<string>();
     let active = '';
     let timer: ReturnType<typeof setTimeout> | undefined;
     let revision = 0;
     let previewRequest = 0;
     let previousMode: Mode = 'continuous';
+    let previousVideo = '';
     let previousStats: Progress = {};
+
+    async function chooseVideo(): Promise<void> {
+        if (!native) {
+            ElMessage.info('请在桌面应用中选择本地录屏视频。');
+            return;
+        }
+        if (picking.value) {
+            return;
+        }
+        const version = revision;
+        picking.value = true;
+        try {
+            const path = await attempt(() => open({
+                title: '选择录屏视频',
+                multiple: false,
+                filters: [{ name: '录屏视频', extensions: VIDEO_EXTENSIONS }],
+            }));
+            if (!path || version !== revision || phase.value !== 'setup' || !isVideo.value) {
+                return;
+            }
+            if (videoPath.value === path) {
+                await preview();
+            } else {
+                videoPath.value = path;
+            }
+        } finally {
+            picking.value = false;
+        }
+    }
 
     async function preview() {
         const request = ++previewRequest;
         stats.value = {};
         previewing.value = false;
-        if (!online.value || occupied.value) {
+        if (!ready.value) {
             return;
         }
         previewing.value = true;
         try {
-            const result = await ipc<Progress>('verification_preview', { serial: device.value });
+            const result = await ipc<Progress>('verification_preview', source.value);
             if (request === previewRequest) {
                 stats.value = result;
             }
@@ -225,11 +272,11 @@ export function useVerification(props: { filtered: AssetDefinition[]; scopeName:
         }
     }
     watch(deviceNames, names => {
-        if (phase.value === 'setup' && !fromReview.value && !device.value) {
+        if (phase.value === 'setup' && !deviceLocked.value && !device.value) {
             device.value = names[app.selectedSerial] ? app.selectedSerial : app.connected[0]?.serial ?? '';
         }
     });
-    watch([phase, device, online, occupied], () => {
+    watch([phase, source, ready], () => {
         if (phase.value === 'setup') {
             void preview();
         } else {
@@ -237,18 +284,21 @@ export function useVerification(props: { filtered: AssetDefinition[]; scopeName:
         }
     });
 
-    function setup(kind: Mode = 'continuous', ids: string[] = []) {
+    function setup(kind: Mode = app.connected.length ? 'continuous' : 'video', ids: string[] = []) {
         fromReview.value = ids.length > 0;
         if (fromReview.value) {
             previousMode = mode.value;
+            previousVideo = videoPath.value;
             previousStats = stats.value;
         } else {
+            deviceLocked.value = false;
             device.value = deviceNames.value[app.selectedSerial] ? app.selectedSerial : app.connected[0]?.serial ?? '';
             round.value = 0;
             matchMode.value = 'smart';
             scales.value = [1];
             taskId.value = undefined;
         }
+        videoPath.value = '';
         mode.value = kind;
         specified.value = ids;
         range.value = ids.length ? 'pick' : props.scopeName ? 'filtered' : 'all';
@@ -257,7 +307,7 @@ export function useVerification(props: { filtered: AssetDefinition[]; scopeName:
 
     function supplement(rows: Row[]) {
         if (!saving.value) {
-            setup('continuous', rows.filter(row => classify(row) !== 'hit').map(row => row.id));
+            setup(isVideo.value ? 'video' : 'continuous', rows.filter(row => classify(row) !== 'hit').map(row => row.id));
         }
     }
 
@@ -285,6 +335,8 @@ export function useVerification(props: { filtered: AssetDefinition[]; scopeName:
         work.value = [];
         stats.value = {};
         previousStats = {};
+        previousVideo = '';
+        videoPath.value = '';
         recent.value = undefined;
         phase.value = 'library';
     }
@@ -298,6 +350,7 @@ export function useVerification(props: { filtered: AssetDefinition[]; scopeName:
         work.value = [];
         if (fromReview.value) {
             stats.value = previousStats;
+            videoPath.value = previousVideo;
             mode.value = previousMode;
             fromReview.value = false;
             phase.value = 'review';
@@ -351,10 +404,15 @@ export function useVerification(props: { filtered: AssetDefinition[]; scopeName:
             }
         }
         const errors = work.value.filter(row => row.error).length;
-        const message = result.incomplete ? '补扫已停止，结果不完整'
+        const message = result.incomplete ? '已停止处理，结果不完整'
             : found.value.length === count.value ? '全部可靠命中' : '验证完成';
         summary.value = [result.reason, message, errors ? errors + ' 项异常' : ''].filter(Boolean).join(' · ');
         active = '';
+        if (!isVideo.value) {
+            deviceLocked.value = true;
+        }
+        previousVideo = '';
+        previousStats = {};
         fromReview.value = false;
         phase.value = 'review';
     }
@@ -367,6 +425,12 @@ export function useVerification(props: { filtered: AssetDefinition[]; scopeName:
             }
             if (result.phase === 'error' || result.phase === 'cancelled') {
                 throw new Error(result.problem || '验证已中断');
+            }
+            if (isVideo.value && result.phase === 'starting' && !result.preview) {
+                result.preview = stats.value.preview;
+                result.width = stats.value.width;
+                result.height = stats.value.height;
+                result.duration = stats.value.duration;
             }
             stats.value = result;
             for (const row of work.value) {
@@ -395,21 +459,26 @@ export function useVerification(props: { filtered: AssetDefinition[]; scopeName:
     }
 
     async function start() {
-        if (busy.value || !targets.value.length || !online.value || occupied.value || !scales.value.length) {
+        if (!canStart.value) {
             return;
         }
         const version = ++revision;
         if (!fromReview.value) {
             taskId.value = range.value.startsWith('task:') ? range.value.slice(5) : undefined;
         }
-        work.value = targets.value.map(row => observation(row, '', round.value + 1));
+        work.value = targets.value.map(row => ({
+            ...observation(row, '', round.value + 1),
+            videoName: isVideo.value ? videoName.value : undefined,
+        }));
         looking.value = 'waiting';
         recent.value = undefined;
-        stats.value = {};
+        if (!isVideo.value) {
+            stats.value = {};
+        }
         phase.value = 'starting';
         try {
             const id = await ipc<string>('verification_start', {
-                serial: device.value, ids: work.value.map(row => row.id),
+                ...source.value, ids: work.value.map(row => row.id),
                 single: mode.value === 'single', taskId: taskId.value ?? null,
                 options: { matchMode: matchMode.value, scales: scales.value },
             });
@@ -465,5 +534,6 @@ export function useVerification(props: { filtered: AssetDefinition[]; scopeName:
         library, pending, phase, mode, matchMode, scales, device, deviceNames, range, scopes, targets, queued, waiting, chosen,
         found, todo, failures, count, looking, fromReview, round, elapsed, size, kept, recent, summary, stats, busy,
         warning, online, occupied, previewing, saving, setup, start, action, supplement, discard, save, preview,
+        isVideo, videoName, deviceLocked, picking, chooseVideo, canStart,
     };
 }

@@ -798,16 +798,10 @@ impl Core {
     /// Reject manual input while a task owns the device and fence a paused run's
     /// cached screenshot. Callers must already hold the device I/O lock.
     fn ensure_manual_allowed(&self, serial: &str) -> Result<()> {
-        if self
-            .verification
-            .device
-            .lock()
-            .map_err(|e| e.to_string())?
-            .as_deref()
-            == Some(serial)
-        {
-            return Err("该设备正在验证素材，请直接在手机上操作".into());
-        }
+        drop(
+            self.verification
+                .device_gate(serial, "该设备正在验证素材，请直接在手机上操作")?,
+        );
         for run in self.store.list("run")? {
             if s(&run, "deviceSerial") != serial {
                 continue;

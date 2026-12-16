@@ -1,6 +1,7 @@
 """Read-only verification transport. One process owns exactly one pass."""
 import base64
 from collections import Counter
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -15,6 +16,7 @@ import cv2
 import numpy as np
 
 from matcher import Matcher
+from recording import Recording
 from stability import MotionSamples
 
 MAX_BYTES = 256 * 1024 * 1024
@@ -26,6 +28,12 @@ OUTPUT = threading.Lock()
 def emit(**fields):
     with OUTPUT:
         print(json.dumps(fields, allow_nan=False), flush=True)
+
+
+def preview_data(picture, size):
+    _, encoded = cv2.imencode(".jpg", picture, [cv2.IMWRITE_JPEG_QUALITY, 78])
+    return dict(preview="data:image/jpeg;base64," + base64.b64encode(encoded).decode("ascii"),
+                width=size[0], height=size[1])
 
 
 def lines():
@@ -109,13 +117,14 @@ class Selector:
 
 
 class Session:
-    def __init__(self, args, spec, stream, decoder, video_size):
+    def __init__(self, args, spec, stream, decoder, video_size, recording=None):
         self.args = args
         self.spec = spec
         self.directory = Path(spec["directory"])
         self.stream_type = stream
         self.decoder = decoder
         self.video_size = video_size
+        self.recording = recording
         self.cancel = threading.Event()
         self.finish = threading.Event()
         self.stream = None
@@ -159,7 +168,7 @@ class Session:
 
     def heartbeat(self):
         while not self.done.wait(0.35):
-            if self.elapsed() >= MAX_SECONDS and not self.finish.is_set():
+            if not self.recording and self.elapsed() >= MAX_SECONDS and not self.finish.is_set():
                 self.reason = "达到 5 分钟上限"
                 self.finish.set()
             stream = self.stream
@@ -225,12 +234,23 @@ class Session:
                 self.duplicates.add(index)
 
     def preview(self, picture):
-        _, encoded = cv2.imencode(".jpg", picture, [cv2.IMWRITE_JPEG_QUALITY, 78])
-        emit(preview="data:image/jpeg;base64," + base64.b64encode(encoded).decode("ascii"),
-             width=self.size[0], height=self.size[1], phase=self.phase)
+        emit(phase=self.phase, **preview_data(picture, self.size))
 
     def update(self, key, result):
         emit(assetId=key, result=result)
+
+    def picture(self, frame, grayscale=False):
+        if self.recording:
+            picture = self.recording.picture(frame)
+        elif isinstance(frame, np.ndarray):
+            picture = frame
+        else:
+            picture = frame.to_ndarray(format="bgr24")
+        if grayscale:
+            picture = cv2.cvtColor(picture, cv2.COLOR_BGR2GRAY)
+        if not self.recording and (picture.shape[1], picture.shape[0]) != self.size:
+            picture = cv2.resize(picture, self.size, interpolation=cv2.INTER_LINEAR)
+        return picture
 
     def inspect(self, index, frame, dense=False):
         if not self.matcher:
@@ -239,12 +259,7 @@ class Session:
             emit(threads=self.matcher.threads)
         if not self.matcher.pending or self.interrupted():
             return
-        if isinstance(frame, np.ndarray):
-            picture = frame
-        else:
-            picture = frame.to_ndarray(format="bgr24")
-            if (frame.width, frame.height) != self.size:
-                picture = cv2.resize(picture, self.size, interpolation=cv2.INTER_LINEAR)
+        picture = self.picture(frame)
         path = self.directory / f"{index}.jpg"
 
         def save(key, match):
@@ -335,33 +350,84 @@ class Session:
         if not self.times and not self.cancel.is_set():
             raise RuntimeError("尚未采集到画面，请等预览开始后再结束。")
 
-    def replay(self, indices, dense, collect=None):
-        if not indices:
+    def preview_recording(self, frame, timestamp):
+        now = time.monotonic()
+        if now - self.last_preview >= 0.35:
+            self.last_preview = now
+            picture = self.recording.picture(frame, preview=True)
+            emit(phase=self.phase, previewTime=timestamp, **preview_data(picture, self.size))
+
+    def scan_recording(self):
+        def inspect_selected(index, frame):
+            if index not in self.selected and not self.interrupted():
+                self.selected.add(index)
+                self.inspect(index, frame)
+
+        selector = Selector(inspect_selected)
+        self.phase = "video"
+        with closing(self.recording.frames()) as frames:
+            for index, (timestamp, frame) in enumerate(frames):
+                if self.interrupted():
+                    return
+                if not index:
+                    self.size = self.recording.size
+                    emit(duration=self.recording.duration)
+                self.times.append(timestamp)
+                self.previous_time = timestamp
+                if self.recording.duration > 0:
+                    self.progress = min(99, int(100 * timestamp / self.recording.duration))
+                elif self.recording.frame_count:
+                    self.progress = min(99, int(100 * index / self.recording.frame_count))
+                self.preview_recording(frame, timestamp)
+                if selector.add(index, frame, timestamp):
+                    self.duplicates.add(index)
+                if self.matcher and not self.matcher.pending:
+                    return
+        self.progress = 100
+        self.previous_time = max(self.previous_time, self.recording.duration)
+
+    def replay_frames(self):
+        if self.recording:
+            with closing(self.recording.frames()) as frames:
+                for index, (_, frame) in enumerate(frames):
+                    yield index, frame
             return
-        total = len(indices)
-        self.progress = 0
         for start, path in self.segments:
             decoder = self.decoder()
             index = start
             with path.open("rb") as video:
-                while indices and not self.interrupted():
-                    if collect is None and self.matcher and not self.matcher.pending:
-                        return
+                while not self.interrupted():
                     header = video.read(HEADER.size)
                     if not header:
                         break
                     flags, length = HEADER.unpack(header)
                     for frame in decoder.decode(flags, video.read(length)):
-                        if index in indices:
-                            if collect is None:
-                                self.inspect(index, frame, dense)
-                            else:
-                                collect(index, frame)
-                            indices.remove(index)
-                            self.progress = round(100 * (1 - len(indices) / total))
+                        yield index, frame
                         index += 1
+
+    def replay(self, indices, dense, collect=None):
+        if not indices or self.interrupted():
+            return
+        total = len(indices)
+        self.progress = 0
+        with closing(self.replay_frames()) as frames:
+            for index, frame in frames:
+                if self.interrupted() or (collect is None and self.matcher and not self.matcher.pending):
+                    return
+                if index not in indices:
+                    continue
+                if self.recording:
+                    self.preview_recording(frame, self.times[index])
+                if collect is None:
+                    self.inspect(index, frame, dense)
+                else:
+                    collect(index, frame)
+                indices.remove(index)
+                self.progress = round(100 * (1 - len(indices) / total))
+                if not indices:
+                    return
         if indices and not self.interrupted():
-            raise RuntimeError("录屏解码不完整，请重新采集。")
+            raise RuntimeError("录屏解码不完整，请检查视频或重新采集。")
 
     def learn_motion(self):
         if self.interrupted() or len(self.times) < 3:
@@ -389,9 +455,7 @@ class Session:
         def collect(index, frame):
             if self.interrupted():
                 return
-            gray = cv2.cvtColor(frame.to_ndarray(format="bgr24"), cv2.COLOR_BGR2GRAY)
-            if (frame.width, frame.height) != self.size:
-                gray = cv2.resize(gray, self.size, interpolation=cv2.INTER_LINEAR)
+            gray = self.picture(frame, grayscale=True)
             for key in requests[index]:
                 bucket = samples[key]
                 if not bucket.samples:
@@ -410,9 +474,9 @@ class Session:
                 if learned:
                     self.update(key, dict(self.observations[key], **learned))
 
-    def continuous(self):
+    def drain_capture(self):
         self.capture()
-        if self.cancel.is_set() or (self.matcher and not self.matcher.pending):
+        if self.interrupted() or (self.matcher and not self.matcher.pending):
             return
         self.phase = "drain"
         self.problem = ""
@@ -421,6 +485,12 @@ class Session:
                 return
             self.inspect(*self.live.get_nowait())
         self.replay(self.selected - self.scanned - self.duplicates, False)
+
+    def continuous(self):
+        if self.recording:
+            self.scan_recording()
+        else:
+            self.drain_capture()
         if self.matcher and self.matcher.pending and not self.interrupted():
             self.phase = "scan"
             self.replay(set(range(len(self.times))) - self.scanned - self.duplicates, True)
@@ -434,6 +504,8 @@ class Session:
             else:
                 self.continuous()
                 self.learn_motion()
+                if self.recording and not self.cancel.is_set():
+                    self.recording.check_file()
         finally:
             self.done.set()
             if self.matcher:
@@ -445,11 +517,19 @@ class Session:
              **self.optimization_stats())
 
 
-def run_verification(args, stream, decoder, video_size):
+def run_verification(args=None, stream=None, decoder=None, video_size=None):
     try:
         messages = lines()
         spec = json.loads(next(messages))
-        session = Session(args, spec, stream, decoder, video_size)
+        recording = Recording(spec["videoPath"]) if args is None else None
+        if recording and spec.get("previewOnly"):
+            with closing(recording.frames()) as frames:
+                _, frame = next(frames)
+                picture = recording.picture(frame, preview=True)
+                emit(duration=recording.duration, videoBytes=recording.signature[0],
+                     **preview_data(picture, recording.size))
+            return
+        session = Session(args, spec, stream, decoder, video_size, recording)
         session.input = messages
         session.run()
     except Exception as exc:

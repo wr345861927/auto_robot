@@ -40,7 +40,7 @@ class Template:
                                for name, fallback in zip(("referenceWidth", "referenceHeight"), size))
         rw, rh = self.reference
         if not (0 < rw <= 16384 and 0 < rh <= 16384) or (rw > rh) != (size[0] > size[1]):
-            raise ValueError("参考方向或尺寸与设备不同，请恢复原方向再补采。")
+            raise ValueError("参考方向或尺寸与当前画面不符，请调整方向后再补采。")
         if self.black:
             viewport = asset.get("referenceViewport") or {}
             if not (viewport.get("width", 0) > 0 and viewport.get("height", 0) > 0

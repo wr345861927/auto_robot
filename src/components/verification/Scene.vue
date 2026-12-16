@@ -11,7 +11,7 @@ const emit = defineEmits<{ zoom: [] }>();
 </script>
 <template>
     <button type="button" class="scene" :class="{ offline, expanded }"
-        :aria-label="expanded ? '收起大图' : '放大设备画面'" @click="emit('zoom')">
+        :aria-label="expanded ? '收起大图' : '放大验证画面'" @click="emit('zoom')">
         <svg v-if="row" :viewBox="'0 0 ' + row.frameWidth + ' ' + row.frameHeight"
             width="100%" height="100%" preserveAspectRatio="xMidYMid meet" aria-label="匹配位置">
             <image :href="scene" :width="row.frameWidth" :height="row.frameHeight" />
@@ -21,6 +21,6 @@ const emit = defineEmits<{ zoom: [] }>();
                     stroke-width="2.5" vector-effect="non-scaling-stroke" />
             </g>
         </svg>
-        <img v-else :src="scene" alt="设备画面" draggable="false" />
+        <img v-else :src="scene" alt="验证画面" draggable="false" />
     </button>
 </template>

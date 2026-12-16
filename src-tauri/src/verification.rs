@@ -15,11 +15,102 @@ use std::{
     fs,
     io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
-    process::{ChildStdin, Stdio},
-    sync::{atomic::Ordering, Arc, Mutex},
+    process::{Child, ChildStdin, Command, Stdio},
+    sync::{atomic::Ordering, Arc, Mutex, MutexGuard},
     thread,
     time::{Duration, Instant},
 };
+
+pub enum Source {
+    Device(String),
+    Recording(PathBuf),
+}
+
+impl Source {
+    pub fn parse(serial: Option<String>, video_path: Option<PathBuf>) -> Result<Self> {
+        let serial = serial.filter(|value| !value.trim().is_empty());
+        let Some(path) = video_path else {
+            let serial = serial
+                .filter(|value| !value.starts_with('-'))
+                .ok_or("请选择在线设备")?;
+            return Ok(Self::Device(serial));
+        };
+        if serial.is_some() {
+            return Err("录屏视频和设备只能选择一种验证来源".into());
+        }
+        #[cfg(windows)]
+        if !matches!(
+            path.components().next(),
+            Some(std::path::Component::Prefix(prefix)) if matches!(
+                prefix.kind(),
+                std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)
+            )
+        ) {
+            return Err("请选择本机磁盘中的录屏视频".into());
+        }
+        if !path.is_absolute() {
+            return Err("请选择本地录屏视频".into());
+        }
+        let metadata = fs::symlink_metadata(&path)
+            .map_err(|e| format!("无法读取录屏视频，请重新选择文件。{e}"))?;
+        if !metadata.is_file() || util::is_link(&metadata) || metadata.len() == 0 {
+            return Err("请选择非空的本地视频文件".into());
+        }
+        Ok(Self::Recording(path))
+    }
+
+    fn serial(&self) -> Option<&str> {
+        match self {
+            Self::Device(serial) => Some(serial),
+            Self::Recording(_) => None,
+        }
+    }
+}
+
+fn recording_command(core: &Core) -> Result<Command> {
+    let mut command = core.streams.worker_command()?;
+    command.arg("--verify-recording");
+    Ok(command)
+}
+
+fn start_worker(mut command: Command, spec: Value) -> Result<Child> {
+    let stderr = if b(&spec, "previewOnly") {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    };
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(stderr)
+        .spawn()
+        .map_err(|e| format!("无法启动验证引擎，请更新视频组件。{e}"))?;
+    let input = child.stdin.as_mut().ok_or("验证引擎输入不可用")?;
+    if writeln!(input, "{spec}").is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("无法初始化验证引擎，请检查视频组件版本".into());
+    }
+    Ok(child)
+}
+
+pub fn recording_preview(core: &Core, path: &Path) -> Result<Value> {
+    let spec = json!({"videoPath":path, "previewOnly":true});
+    let mut child = start_worker(recording_command(core)?, spec)?;
+    child.stdin.take();
+    let output = util::finish_process(child, Duration::from_secs(15), || {
+        core.exiting.load(Ordering::SeqCst)
+    })
+    .map_err(|_| "录屏预览超时或视频组件不可用，请检查文件和组件版本")?;
+    let result: Value = serde_json::from_slice(&output).map_err(|_| "录屏预览返回异常")?;
+    if s(&result, "phase") == "error" {
+        return Err(s(&result, "problem").to_owned());
+    }
+    if !result["preview"].is_string() {
+        return Err("未能读取录屏首帧，请检查视频组件版本".into());
+    }
+    Ok(result)
+}
 
 struct Snapshot {
     document: Value,
@@ -27,7 +118,7 @@ struct Snapshot {
 }
 
 struct Pass {
-    serial: String,
+    serial: Option<String>,
     folder: PathBuf,
     assets: HashMap<String, Snapshot>,
     status: Mutex<Value>,
@@ -71,7 +162,7 @@ impl Pass {
 }
 
 pub struct Manager {
-    pub device: Arc<Mutex<Option<String>>>,
+    active: Arc<Mutex<Option<Source>>>,
     passes: Mutex<HashMap<String, Arc<Pass>>>,
     root: PathBuf,
 }
@@ -183,7 +274,7 @@ impl Manager {
             }
         }
         Self {
-            device: Arc::new(Mutex::new(None)),
+            active: Arc::new(Mutex::new(None)),
             passes: Mutex::new(HashMap::new()),
             root,
         }
@@ -196,12 +287,25 @@ impl Manager {
     }
 
     pub fn ensure_idle(&self) -> Result<()> {
-        if self.device.lock().map_err(|e| e.to_string())?.is_some()
+        if self.active.lock().map_err(|e| e.to_string())?.is_some()
             || !self.passes.lock().map_err(|e| e.to_string())?.is_empty()
         {
             return Err("请先结束素材验证并关闭复核窗口，再迁移数据".into());
         }
         Ok(())
+    }
+
+    // 入队方需持有锁直到登记设备所有权。录屏文件只占用验证会话，不占用设备。
+    pub fn device_gate(
+        &self,
+        serial: &str,
+        conflict: &str,
+    ) -> Result<MutexGuard<'_, Option<Source>>> {
+        let active = self.active.lock().map_err(|e| e.to_string())?;
+        if active.as_ref().and_then(Source::serial) == Some(serial) {
+            return Err(conflict.to_owned());
+        }
+        Ok(active)
     }
 
     fn get(&self, id: &str) -> Result<Arc<Pass>> {
@@ -216,7 +320,7 @@ impl Manager {
     pub fn start(
         &self,
         core: &Core,
-        serial: String,
+        source: Source,
         ids: Vec<String>,
         single: bool,
         task_id: Option<String>,
@@ -226,11 +330,12 @@ impl Manager {
         if options.mode == "legacy" {
             return Err("验证时请使用智能适配或指定倍率".into());
         }
-        if serial.trim().is_empty()
-            || serial.starts_with('-')
-            || core.exiting.load(Ordering::SeqCst)
-        {
-            return Err("请选择在线设备".into());
+        if core.exiting.load(Ordering::SeqCst) {
+            return Err("应用正在退出".into());
+        }
+        let serial = source.serial();
+        if single && serial.is_none() {
+            return Err("录屏视频不能与仅当前页同时使用".into());
         }
         let (tasks, assets) = validation::maps(core)?;
         let black = black_bar_assets(&tasks, task_id.as_deref());
@@ -268,63 +373,72 @@ impl Manager {
         if snapshots.is_empty() {
             return Err("范围内没有待校准素材".into());
         }
-        let samples = if options.mode == "smart" {
-            verification_scales(core, &serial, &assets, &snapshots, &black, &mut manifest)
-        } else {
-            vec![]
+        let mut samples = vec![];
+        let mut spec = json!({"single":single});
+        let io;
+        let _guard;
+        let command = match &source {
+            Source::Device(serial) => {
+                if options.mode == "smart" {
+                    samples = verification_scales(
+                        core,
+                        serial,
+                        &assets,
+                        &snapshots,
+                        &black,
+                        &mut manifest,
+                    );
+                }
+                let mut command = core
+                    .streams
+                    .command(serial, &core.adb().path, 10, !single)?;
+                command.arg("--verify");
+                io = core.io_lock(serial)?;
+                _guard = io.lock().map_err(|e| e.to_string())?;
+                command
+            }
+            Source::Recording(path) => {
+                spec["videoPath"] = json!(path);
+                recording_command(core)?
+            }
         };
-        let mut command = core
-            .streams
-            .command(&serial, &core.adb().path, 10, !single)?;
-        let io = core.io_lock(&serial)?;
-        let _guard = io.lock().map_err(|e| e.to_string())?;
-        let mut owner = self.device.lock().map_err(|e| e.to_string())?;
+        let mut owner = self.active.lock().map_err(|e| e.to_string())?;
         if owner.is_some() {
-            return Err("上一轮验证仍在释放设备，请稍后重试".into());
+            return Err("上一轮验证仍在结束，请稍后重试".into());
         }
-        if core
-            .active
-            .lock()
-            .map_err(|e| e.to_string())?
-            .contains(&serial)
-        {
-            return Err("该设备有任务运行或排队，请先停止任务".into());
+        if let Some(serial) = serial {
+            if core
+                .active
+                .lock()
+                .map_err(|e| e.to_string())?
+                .contains(serial)
+            {
+                return Err("该设备有任务运行或排队，请先停止任务".into());
+            }
         }
         let id = util::id();
         let folder = self.root.join(&id);
         util::mkdir(&folder)?;
         let pass = Arc::new(Pass {
-            serial: serial.clone(),
+            serial: serial.map(str::to_owned),
             folder,
             assets: snapshots,
             status: Mutex::new(json!({"phase":"starting", "results":{}})),
             input: Mutex::new(None),
             polled: Mutex::new(Instant::now()),
         });
-        let mut child = command
-            .arg("--verify")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| format!("无法启动验证引擎，请更新视频组件。{e}"))?;
-        let mut input = child.stdin.take().ok_or("验证引擎输入不可用")?;
+        spec["directory"] = json!(pass.folder);
+        spec["assets"] = Value::Array(manifest);
+        spec["scaleSamples"] = Value::Array(samples);
+        let mut child = start_worker(command, spec)?;
         let output = child.stdout.take().ok_or("验证引擎输出不可用")?;
-        let spec = json!({
-            "directory":pass.folder, "single":single, "assets":manifest, "scaleSamples":samples
-        });
-        if writeln!(input, "{spec}").is_err() {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("无法初始化验证引擎，请检查视频组件版本".into());
-        }
-        *pass.input.lock().map_err(|e| e.to_string())? = Some(input);
+        *pass.input.lock().map_err(|e| e.to_string())? = child.stdin.take();
         self.passes
             .lock()
             .map_err(|e| e.to_string())?
             .insert(id.clone(), pass.clone());
-        *owner = Some(serial);
-        let device = self.device.clone();
+        *owner = Some(source);
+        let active = self.active.clone();
         thread::spawn(move || {
             let mut last =
                 json!({"phase":"error", "problem":"验证引擎意外退出，请检查视频组件和可用内存。"});
@@ -357,7 +471,7 @@ impl Manager {
                     fields.remove("preview");
                 }
             }
-            if let Ok(mut lock) = device.lock() {
+            if let Ok(mut lock) = active.lock() {
                 lock.take();
             }
             pass.observe(last);
@@ -382,7 +496,11 @@ impl Manager {
         if !matches!(action, "finish" | "stopScan" | "reconnect") {
             return Err("验证操作无效".into());
         }
-        self.get(id)?.send(action)
+        let pass = self.get(id)?;
+        if pass.serial.is_none() && action != "stopScan" {
+            return Err("录屏验证仅支持停止处理或放弃验证".into());
+        }
+        pass.send(action)
     }
 
     pub fn evidence(&self, id: &str, asset: &str) -> Result<String> {
@@ -485,8 +603,8 @@ impl Manager {
                 [asset.to_string(), key.clone()],
             )
             .map_err(|e| e.to_string())?;
-            if let Some(digest) = &frozen.digest {
-                matching::remember(&tx, &key, &pass.serial, digest, &result, &result)
+            if let (Some(serial), Some(digest)) = (&pass.serial, &frozen.digest) {
+                matching::remember(&tx, &key, serial, digest, &result, &result)
                     .map_err(|e| e.to_string())?;
             }
             saved += 1;

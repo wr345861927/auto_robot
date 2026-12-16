@@ -344,6 +344,10 @@ def main():
         from smoke import run
         print(json.dumps(run()), flush=True)
         return
+    if sys.argv[1:] == ["--verify-recording"]:
+        from verification import run_verification
+        run_verification()
+        return
     parser = argparse.ArgumentParser()
     parser.add_argument("--adb", required=True)
     parser.add_argument("--serial", required=True)

@@ -12,9 +12,6 @@ const props = defineProps<{
     rows: Row[];
     summary: string;
     optimization: string;
-    elapsed: number;
-    kept: number;
-    single: boolean;
     round: number;
 }>();
 const emit = defineEmits<{ zoom: [scene: string, row: Row]; supplement: [rows: Row[]] }>();
@@ -76,9 +73,12 @@ const description = computed(() => {
     }
     if (!found.value) {
         if (row.score) {
+            if (row.videoName) {
+                return '最佳分数低于 85%。可换用更清晰的全屏录制，或在设备上打开目标页面补采。';
+            }
             return '最佳分数低于 85%。请在目标页面多停留一会儿，或在匹配设置中涂抹需要忽略的位置。';
         }
-        return '已采集画面中未发现这个素材。打开对应页面后，可以单独补采。';
+        return '本次画面中未发现这个素材。可以换一段录屏，或在设备上打开对应页面后单独补采。';
     }
     if (row.skipped) {
         return '本轮将跳过该素材，保存和批量补采都不包含此项。可取消跳过。';
@@ -152,7 +152,7 @@ watch([search, current], () => {
                 </button>
             </div>
             <div class="report-info">
-                <div>{{ round > 1 ? '第 ' + round + ' 轮 · ' : '' }}{{ summary }} · {{ single ? '单张截图' : stamp(elapsed) + ' · ' + kept + ' 帧' }}</div>
+                <div>{{ round > 1 ? '第 ' + round + ' 轮 · ' : '' }}{{ summary }}</div>
                 <div v-if="optimization" :title="optimization">{{ optimization }}</div>
             </div>
         </div>
@@ -231,8 +231,9 @@ watch([search, current], () => {
                             </div>
                             <div><dt>匹配方式</dt><dd>{{ scaleLabel(active.detail) }}</dd></div>
                             <div v-if="active.detail.inliers"><dt>特征定位</dt><dd>{{ active.detail.inliers }} 个一致点</dd></div>
-                            <div><dt>命中画面</dt><dd>{{ round > 1 ? '第 ' + active.round + ' 轮 · ' : '' }}{{ stamp(active.time) }}{{ active.dense ? ' · 补扫' : '' }}</dd></div>
-                            <div><dt>设备坐标</dt><dd>{{ active.other ? active.boxes.length + (active.boxes.length === 8 ? '+' : '') + ' 处相似位置' : box }}</dd></div>
+                            <div v-if="active.videoName"><dt>录屏文件</dt><dd class="video-name" :title="active.videoName">{{ active.videoName }}</dd></div>
+                            <div><dt>命中画面</dt><dd>{{ round > 1 ? '第 ' + active.round + ' 轮 · ' : '' }}{{ stamp(active.time, !!active.videoName) }}{{ active.dense ? ' · 补扫' : '' }}</dd></div>
+                            <div><dt>{{ active.videoName ? '视频坐标' : '设备坐标' }}</dt><dd>{{ active.other ? active.boxes.length + (active.boxes.length === 8 ? '+' : '') + ' 处相似位置' : box }}</dd></div>
                         </dl>
                         <el-checkbox v-if="active.detail.learnedMask && !active.other" v-model="active.learn">
                             保存动态蒙版 · {{ active.detail.sampleCount }} 帧 · {{ active.detail.dynamicCells }} 格变化

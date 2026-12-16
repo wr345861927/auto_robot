@@ -4,7 +4,7 @@ use crate::{
     data_dir::Workspace,
     runtime, schedule,
     util::{self, arr, n, s, Result},
-    validation,
+    validation, verification,
 };
 use serde_json::{json, Value};
 use std::{path::PathBuf, process::Command, sync::Arc};
@@ -63,16 +63,9 @@ fn ensure_device_idle(core: &Core, serial: &str) -> Result<()> {
     {
         return Err("该设备有任务运行或排队，请先停止任务".into());
     }
-    if core
+    let _gate = core
         .verification
-        .device
-        .lock()
-        .map_err(|e| e.to_string())?
-        .as_deref()
-        == Some(serial)
-    {
-        return Err("该设备正在验证素材，请先结束验证".into());
-    }
+        .device_gate(serial, "该设备正在验证素材，请先结束验证")?;
     Ok(())
 }
 #[tauri::command]
@@ -526,10 +519,20 @@ pub fn open_data_dir(state: State<'_>) -> Result<()> {
 }
 
 #[tauri::command]
-pub async fn verification_preview(state: State<'_>, serial: String) -> Result<Value> {
+pub async fn verification_preview(
+    state: State<'_>,
+    serial: Option<String>,
+    video_path: Option<PathBuf>,
+) -> Result<Value> {
     use base64::Engine;
     let core = state.current()?;
     blocking(move || {
+        let serial = match verification::Source::parse(serial, video_path)? {
+            verification::Source::Recording(path) => {
+                return verification::recording_preview(&core, &path);
+            }
+            verification::Source::Device(serial) => serial,
+        };
         let io = core.io_lock(&serial)?;
         let _guard = io.lock().map_err(|e| e.to_string())?;
         let bytes = core.adb().screen(&serial, || false)?;
@@ -548,14 +551,20 @@ pub async fn verification_preview(state: State<'_>, serial: String) -> Result<Va
 #[tauri::command]
 pub async fn verification_start(
     state: State<'_>,
-    serial: String,
+    serial: Option<String>,
+    video_path: Option<PathBuf>,
     ids: Vec<String>,
     single: bool,
     task_id: Option<String>,
     options: Option<Value>,
 ) -> Result<String> {
     let core = state.current()?;
-    blocking(move || core.verification.start(&core, serial, ids, single, task_id, options)).await
+    blocking(move || {
+        let source = verification::Source::parse(serial, video_path)?;
+        core.verification
+            .start(&core, source, ids, single, task_id, options)
+    })
+    .await
 }
 
 #[tauri::command]
